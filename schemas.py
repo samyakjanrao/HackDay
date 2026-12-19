@@ -14,6 +14,22 @@ class EvidenceFile(BaseModel):
     evidence_id: str = Field(..., description="Unique evidence ID within a chat, e.g. 'e1'")
     name: str = Field(..., description="Original uploaded file name, e.g. 'badge_log.csv'")
     type: str = Field(..., description="Normalized file type: 'text', 'log', 'pdf', or 'image'")
+    sha256: Optional[str] = Field(
+        default=None,
+        description="Lowercase SHA-256 hex digest of original uploaded bytes",
+    )
+    size_bytes: Optional[int] = Field(
+        default=None,
+        description="Size of original uploaded file in bytes",
+    )
+    uploaded_at: Optional[str] = Field(
+        default=None,
+        description="UTC ISO-8601 upload timestamp ending in Z",
+    )
+    chunk_count: Optional[int] = Field(
+        default=None,
+        description="Number of indexed text chunks extracted from this file",
+    )
 
 
 class SummaryOutput(BaseModel):
@@ -56,6 +72,27 @@ class AskResponse(BaseModel):
     abstained: bool
     citations: List[str]
     excerpts: List[Excerpt]
+    answer_type: Optional[str] = Field(
+        default=None,
+        description="Response mode: 'case_evidence', 'general_forensic', or 'abstained'",
+    )
+
+
+class SummarizeRequest(BaseModel):
+    summary_focus: Optional[str] = Field(
+        default=None,
+        description="Optional priority investigation topic to emphasize in the Case Brief",
+    )
+
+
+class DeleteChatResponse(BaseModel):
+    status: str = "deleted"
+    chat_id: str
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    voice_id: Optional[str] = None
 
 
 # --- Internal Structured Output Schemas for Gemini ---
@@ -69,3 +106,4 @@ class LLMQAResponse(BaseModel):
     answer: str
     abstained: bool
     citations: List[str]
+    answer_type: Optional[str] = None

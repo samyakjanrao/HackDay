@@ -1,9 +1,11 @@
 """File parsing and overlapping word-based chunking for forensic evidence."""
 
+import hashlib
 import io
 import json
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from pypdf import PdfReader
 
@@ -23,6 +25,15 @@ IMAGE_MIME_TYPES = {
 SUPPORTED_EXTENSIONS = (
     TEXT_EXTENSIONS | LOG_EXTENSIONS | PDF_EXTENSIONS | set(IMAGE_MIME_TYPES.keys())
 )
+
+
+def compute_evidence_fingerprint(file_bytes: bytes) -> Dict:
+    """Compute SHA-256 digest, byte size, and UTC intake timestamp on raw bytes."""
+    return {
+        "sha256": hashlib.sha256(file_bytes).hexdigest(),
+        "size_bytes": len(file_bytes),
+        "uploaded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
 
 
 def classify_file(filename: str) -> str:
@@ -101,3 +112,4 @@ def chunk_text(text: str, chunk_size: int = 200, overlap: int = 30) -> List[str]
         start += step
 
     return chunks
+

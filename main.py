@@ -1,19 +1,30 @@
 """FOR06 ForensicQuery — FastAPI backend for chat-isolated multimodal forensic RAG."""
 
+import io
 import logging
-from typing import List, Optional
+import os
+import re
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from elevenlabs.client import ElevenLabs
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response, StreamingResponse
 
-from file_parser import classify_file
+from file_parser import classify_file, compute_evidence_fingerprint
 from rag_engine import ForensicRAGEngine
+from report_generator import build_forensic_report_pdf, safe_report_filename
 from schemas import (
     AskRequest,
     AskResponse,
+    DeleteChatResponse,
     EvidenceListResponse,
     HealthResponse,
+    SpeakRequest,
+    SummarizeRequest,
+    SummaryOutput,
     UploadResponse,
 )
 
@@ -34,17 +45,24 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Allow separate frontend apps (local or hosted) to connect easily
+# Allow separate frontend apps (local or LAN/Wi-Fi) to connect cleanly without CORS errors
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-Report-SHA256"],
 )
 
 # Initialize the local ChromaDB-backed RAG engine
 rag_engine = ForensicRAGEngine()
+
+# In-memory per-chat caches powering the forensic PDF report endpoint
+CASE_EVIDENCE_META: Dict[str, List[dict]] = {}
+CASE_BRIEFS: Dict[str, dict] = {}
+CASE_QA_HISTORY: Dict[str, List[dict]] = {}
+CASE_SUMMARY_FOCUS: Dict[str, str] = {}
 
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
@@ -64,6 +82,7 @@ async def upload_evidence(
         raise HTTPException(status_code=400, detail="At least one file is required.")
 
     uploaded_payload: List[tuple[str, bytes]] = []
+    file_fingerprints: List[dict] = []
     for upload in files:
         filename = upload.filename or ""
         try:
@@ -77,19 +96,35 @@ async def upload_evidence(
                 status_code=400,
                 detail=f"Uploaded file '{filename}' is empty.",
             )
+        # Fingerprint the original unmodified bytes before any parsing or OCR
+        file_fingerprints.append(compute_evidence_fingerprint(content))
         uploaded_payload.append((filename, content))
 
     try:
-        return rag_engine.ingest_files(
+        response = rag_engine.ingest_files(
             chat_id=chat_id,
             uploaded_files=uploaded_payload,
             summary_focus=summary_focus,
+            file_fingerprints=file_fingerprints,
         )
     except Exception as exc:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to ingest evidence files: {exc}",
         ) from exc
+
+    # Update in-memory per-chat report caches (deduplicating safely by file name)
+    existing_meta = list(CASE_EVIDENCE_META.get(chat_id, []))
+    meta_by_name = {item["name"]: item for item in existing_meta if "name" in item}
+    for ev in response.files_indexed:
+        meta_by_name[ev.name] = ev.model_dump()
+    CASE_EVIDENCE_META[chat_id] = list(meta_by_name.values())
+
+    CASE_BRIEFS[chat_id] = response.summary.model_dump()
+    if summary_focus and summary_focus.strip():
+        CASE_SUMMARY_FOCUS[chat_id] = summary_focus.strip()
+
+    return response
 
 
 @app.get("/chats/{chat_id}/evidence", response_model=EvidenceListResponse, tags=["Evidence"])
@@ -105,8 +140,199 @@ def ask_evidence(chat_id: str, request: AskRequest) -> AskResponse:
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    return rag_engine.ask_question(
+    response = rag_engine.ask_question(
         chat_id=chat_id,
         question=question,
         active_evidence_ids=request.active_evidence_ids,
     )
+
+    CASE_QA_HISTORY.setdefault(chat_id, []).append(
+        {
+            "question": question,
+            "answer": response.answer,
+            "abstained": response.abstained,
+            "answer_type": response.answer_type,
+            "citations": list(response.citations),
+            "asked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    )
+
+    return response
+
+
+@app.get("/chats/{chat_id}/report", tags=["Report"])
+def download_case_report(chat_id: str) -> Response:
+    """Generate and download an in-memory forensic PDF integrity & audit report."""
+    evidence_items = CASE_EVIDENCE_META.get(chat_id)
+    if evidence_items is None:
+        persisted = rag_engine.list_evidence(chat_id)
+        evidence_items = [item.model_dump() for item in persisted]
+
+    summary = CASE_BRIEFS.get(chat_id)
+    qa_history = CASE_QA_HISTORY.get(chat_id, [])
+    summary_focus = CASE_SUMMARY_FOCUS.get(chat_id)
+
+    if not evidence_items and not summary and not qa_history:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No evidence, summary, or Q&A history found for chat '{chat_id}'.",
+        )
+
+    pdf_bytes, report_sha256 = build_forensic_report_pdf(
+        chat_id=chat_id,
+        evidence_items=evidence_items,
+        summary=summary,
+        qa_history=qa_history,
+        summary_focus=summary_focus,
+    )
+    filename = safe_report_filename(chat_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Report-SHA256": report_sha256,
+        },
+    )
+
+
+@app.post("/chats/{chat_id}/summarize", response_model=SummaryOutput, tags=["Evidence"])
+def summarize_case(
+    chat_id: str,
+    request: Optional[SummarizeRequest] = Body(default=None),
+) -> SummaryOutput:
+    """Regenerate the cited Case Brief from already-indexed chunks without re-uploading."""
+    provided_focus = (request.summary_focus or "").strip() if request and request.summary_focus else ""
+    effective_focus = provided_focus or CASE_SUMMARY_FOCUS.get(chat_id)
+
+    summary = rag_engine.summarize_chat(chat_id=chat_id, summary_focus=effective_focus)
+    if summary is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No indexed evidence chunks found for chat '{chat_id}'.",
+        )
+
+    CASE_BRIEFS[chat_id] = summary.model_dump()
+    if provided_focus:
+        CASE_SUMMARY_FOCUS[chat_id] = provided_focus
+
+    return summary
+
+
+@app.delete("/chats/{chat_id}", response_model=DeleteChatResponse, tags=["Evidence"])
+def delete_chat(chat_id: str) -> DeleteChatResponse:
+    """Safely and idempotently delete all evidence and cached state for a chat_id."""
+    rag_engine.delete_chat(chat_id)
+    CASE_EVIDENCE_META.pop(chat_id, None)
+    CASE_BRIEFS.pop(chat_id, None)
+    CASE_QA_HISTORY.pop(chat_id, None)
+    CASE_SUMMARY_FOCUS.pop(chat_id, None)
+    return DeleteChatResponse(status="deleted", chat_id=chat_id)
+
+
+# --- Speaking Mode (ElevenLabs STT & TTS) ---
+
+_DEFAULT_ELEVEN_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
+_SPEECH_CITATION_RE = re.compile(r"\[[^\[\]]+#c\d+\]")
+
+
+def _get_eleven_client() -> ElevenLabs:
+    """Create an ElevenLabs SDK client from ELEVENLABS_API_KEY."""
+    api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+    if not api_key or api_key == "your_elevenlabs_api_key_here":
+        raise HTTPException(
+            status_code=500,
+            detail="ELEVENLABS_API_KEY is missing in .env",
+        )
+    return ElevenLabs(api_key=api_key)
+
+
+def _safe_error_detail(prefix: str, exc: Exception) -> str:
+    """Format an upstream error message without ever leaking API keys."""
+    detail = str(exc) or exc.__class__.__name__
+    api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+    if api_key:
+        detail = detail.replace(api_key, "[REDACTED]")
+    return f"{prefix}: {detail}"
+
+
+def _clean_for_speech(text: str) -> str:
+    """Strip inline citations and basic Markdown so spoken answers sound natural."""
+    if not text:
+        return ""
+    cleaned = _SPEECH_CITATION_RE.sub("", text)
+    # Remove leading Markdown heading hashes and bullet prefixes per line
+    lines: List[str] = []
+    for line in cleaned.splitlines():
+        line = re.sub(r"^\s*#+\s*", "", line)
+        line = re.sub(r"^\s*[-*+]\s+", "", line)
+        lines.append(line)
+    cleaned = " ".join(lines)
+    # Strip Markdown emphasis and inline code delimiters
+    cleaned = cleaned.replace("**", "").replace("*", "").replace("`", "")
+    # Collapse extra spaces and remove stray space before punctuation
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+@app.post("/transcribe", tags=["Voice"])
+async def transcribe_audio(file: UploadFile = File(...)) -> Dict[str, str]:
+    """Transcribe uploaded audio (e.g. WebM from browser mic) using ElevenLabs STT."""
+    audio_bytes = await file.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+
+    client = _get_eleven_client()
+    filename = file.filename or "question.webm"
+    content_type = file.content_type or "audio/webm"
+
+    try:
+        result = client.speech_to_text.convert(
+            file=(filename, io.BytesIO(audio_bytes), content_type),
+            model_id="scribe_v3",
+        )
+        transcript = (getattr(result, "text", None) or "").strip()
+        return {"text": transcript}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=_safe_error_detail("ElevenLabs transcription failed", exc),
+        ) from exc
+
+
+@app.post("/speak", tags=["Voice"])
+def speak_text(payload: SpeakRequest) -> StreamingResponse:
+    """Convert answer text into MP3 speech using ElevenLabs TTS."""
+    spoken_text = _clean_for_speech(payload.text)
+    if not spoken_text:
+        raise HTTPException(
+            status_code=400,
+            detail="No speakable text provided after removing formatting and citations.",
+        )
+
+    client = _get_eleven_client()
+    voice_id = (
+        (payload.voice_id or "").strip()
+        or os.getenv("ELEVENLABS_VOICE_ID", "").strip()
+        or _DEFAULT_ELEVEN_VOICE_ID
+    )
+
+    try:
+        audio_stream = client.text_to_speech.convert(
+            voice_id=voice_id,
+            text=spoken_text,
+            model_id="eleven_flash_v2_5",
+            output_format="mp3_44100_128",
+        )
+        audio_buffer = io.BytesIO()
+        for chunk in audio_stream:
+            if chunk:
+                audio_buffer.write(chunk)
+        audio_buffer.seek(0)
+        return StreamingResponse(audio_buffer, media_type="audio/mpeg")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=_safe_error_detail("ElevenLabs speech synthesis failed", exc),
+        ) from exc

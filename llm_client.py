@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import random
 import re
 import time
 from typing import Dict, List, Optional
@@ -31,10 +32,20 @@ def _get_client() -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
-def _get_models() -> tuple[str, str]:
-    primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
-    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite").strip()
-    return primary, fallback
+def _get_models() -> List[str]:
+    """Return deduplicated ordered list of primary, fallback, and tertiary Gemini models."""
+    candidates = [
+        os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip(),
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip(),
+        os.getenv("GEMINI_TERTIARY_MODEL", "gemini-3.1-flash-lite").strip(),
+    ]
+    models: List[str] = []
+    seen = set()
+    for name in candidates:
+        if name and name not in seen:
+            seen.add(name)
+            models.append(name)
+    return models
 
 
 def _is_retryable_error(exc: Exception) -> bool:
@@ -58,16 +69,18 @@ def _generate_with_fallback(
     contents,
     config: Optional[types.GenerateContentConfig] = None,
 ):
-    """Call GEMINI_MODEL with retry, automatically falling back on 429/503."""
+    """Call Gemini models in order with up to 3 attempts per model and backoff on 429/503."""
     client = _get_client()
-    primary_model, fallback_model = _get_models()
-    models = [primary_model]
-    if fallback_model and fallback_model != primary_model:
-        models.append(fallback_model)
+    models = _get_models()
+    if not models:
+        raise RuntimeError("No Gemini models configured.")
 
-    last_exc = None
+    retry_base_delays = (1.5, 3.0)
+    max_attempts = len(retry_base_delays) + 1  # 3 attempts per model
+    last_exc: Optional[Exception] = None
+
     for idx, model_name in enumerate(models):
-        for attempt in range(2):
+        for attempt in range(max_attempts):
             try:
                 return client.models.generate_content(
                     model=model_name,
@@ -77,18 +90,35 @@ def _generate_with_fallback(
             except Exception as exc:
                 last_exc = exc
                 if _is_retryable_error(exc):
-                    if attempt == 0:
-                        time.sleep(1.5)
+                    if attempt < max_attempts - 1:
+                        delay = retry_base_delays[attempt] + random.uniform(0.1, 0.5)
+                        logger.warning(
+                            "Model '%s' attempt %d/%d hit retryable error (%s). Retrying in %.2fs.",
+                            model_name,
+                            attempt + 1,
+                            max_attempts,
+                            exc,
+                            delay,
+                        )
+                        time.sleep(delay)
                         continue
                     if idx + 1 < len(models):
                         logger.warning(
-                            "Model '%s' unavailable (%s). Falling back to '%s'.",
+                            "Model '%s' exhausted %d attempts (%s). Falling back to '%s'.",
                             model_name,
+                            max_attempts,
                             exc,
                             models[idx + 1],
                         )
                         break
+                    logger.warning(
+                        "Model '%s' exhausted %d attempts (%s). No fallback models remaining.",
+                        model_name,
+                        max_attempts,
+                        exc,
+                    )
                 raise
+    assert last_exc is not None
     raise last_exc
 
 
@@ -205,26 +235,62 @@ def generate_guided_summary(chunks: List[Dict], topics: List[str]) -> SummaryOut
         return SummaryOutput(key_points=fallback_points, citations=fallback_citations)
 
 
-def answer_question_grounded(question: str, chunks: List[Dict]) -> LLMQAResponse:
-    """Layer 2 grounding check: answer ONLY if retrieved chunks directly prove the answer."""
-    evidence_block = _format_chunks_for_prompt(chunks)
+def answer_question_grounded(
+    question: str,
+    chunks: List[Dict],
+    kb_chunks: Optional[List[Dict]] = None,
+) -> LLMQAResponse:
+    """Single-call router & grounding check across case evidence and general forensic KB."""
+    evidence_block = (
+        _format_chunks_for_prompt(chunks)
+        if chunks
+        else "(No uploaded case evidence chunks matched for this chat.)"
+    )
+    kb_block = (
+        _format_chunks_for_prompt(kb_chunks)
+        if kb_chunks
+        else "(No general forensic reference chunks matched.)"
+    )
 
     system_instruction = (
-        "You are FOR06 ForensicQuery, a forensic evidence Q&A assistant with strict abstention.\n"
-        "Rules:\n"
-        "- Answer ONLY using facts explicitly stated in the provided evidence chunks.\n"
-        "- NEVER guess, extrapolate, or use outside knowledge.\n"
-        "- Even if similar names, times, or topics appear in the chunks, if the chunks do NOT "
-        "directly prove the answer to the user's question, you MUST abstain:\n"
-        f'  set "abstained": true, "answer": "{ABSTENTION_MESSAGE}", and "citations": [].\n'
-        "- When the chunks DO directly answer the question:\n"
-        '  set "abstained": false, write a concise factual answer where EVERY claim includes '
-        "an inline citation formatted exactly like [filename#cN], and list all unique citation "
-        "IDs (without brackets) in the citations array."
+        "You are FOR06 ForensicQuery, a forensic investigation assistant with strict evidence "
+        "grounding and a built-in general forensic reference mode.\n"
+        "Classify the user's question into EXACTLY ONE of the three modes below:\n\n"
+        "1. CASE-SPECIFIC QUESTION (answer_type: \"case_evidence\" or \"abstained\"):\n"
+        "   - Applies whenever the question asks about a specific person, suspect, witness, "
+        "company, file name, badge ID, device serial, IP address, timestamp, location, "
+        "incident, locker, buyer, amount, or payment.\n"
+        "   - Use ONLY the CASE EVIDENCE CHUNKS block. NEVER use GENERAL FORENSIC REFERENCE KB "
+        "to answer a case-specific question.\n"
+        "   - If CASE EVIDENCE CHUNKS are empty or do NOT directly prove the answer (even if "
+        "similar names, topics, or times appear), you MUST abstain:\n"
+        f'     set "abstained": true, "answer_type": "abstained", '
+        f'"answer": "{ABSTENTION_MESSAGE}", and "citations": [].\n'
+        "   - If CASE EVIDENCE CHUNKS DO directly prove the answer:\n"
+        '     set "abstained": false, "answer_type": "case_evidence", write a concise factual '
+        "answer where EVERY claim includes an inline citation formatted exactly like "
+        "[filename#cN], and list all unique citation IDs (without brackets) in citations.\n\n"
+        "2. GENERAL FORENSIC QUESTION (answer_type: \"general_forensic\"):\n"
+        "   - Applies ONLY when the question is purely a general conceptual, methodological, "
+        "or educational question about forensic science, digital forensics, cyber investigations, "
+        "incident response, or evidence handling (NOT asking about any specific case, person, "
+        "company, file, or incident).\n"
+        "   - Set \"abstained\": false, \"answer_type\": \"general_forensic\", and \"citations\": [].\n"
+        "   - Answer accurately and concisely using GENERAL FORENSIC REFERENCE KB first "
+        "(you may supplement with established general forensic science knowledge if a valid "
+        "general forensic concept is not fully covered in the KB).\n"
+        "   - Start the answer with \"General Forensic Knowledge: \" so investigators clearly "
+        "see it is reference guidance rather than uploaded case evidence.\n\n"
+        "3. OUT-OF-SCOPE / NON-FORENSIC QUESTION (answer_type: \"abstained\"):\n"
+        "   - If the question is unrelated to forensics AND unrelated to the case (e.g., general "
+        "trivia, cooking recipes, sports, casual chat, unrelated coding help), you MUST abstain:\n"
+        f'     set "abstained": true, "answer_type": "abstained", '
+        f'"answer": "{ABSTENTION_MESSAGE}", and "citations": [].'
     )
 
     user_prompt = (
-        f"EVIDENCE CHUNKS:\n{evidence_block}\n\n"
+        f"=== CASE EVIDENCE CHUNKS (Uploaded by user for this chat) ===\n{evidence_block}\n\n"
+        f"=== GENERAL FORENSIC REFERENCE KB (Built-in educational reference) ===\n{kb_block}\n\n"
         f"QUESTION:\n{question}\n\n"
         "Respond strictly with the JSON schema."
     )
@@ -240,11 +306,35 @@ def answer_question_grounded(question: str, chunks: List[Dict]) -> LLMQAResponse
     data = json.loads(response.text)
     parsed = LLMQAResponse.model_validate(data)
 
-    if parsed.abstained:
+    answer_type = (parsed.answer_type or "").strip().lower()
+
+    if parsed.abstained or answer_type == "abstained":
         return LLMQAResponse(
             answer=ABSTENTION_MESSAGE,
             abstained=True,
             citations=[],
+            answer_type="abstained",
+        )
+
+    if answer_type == "general_forensic":
+        answer_text = parsed.answer.strip()
+        prefix = "General Forensic Knowledge: "
+        if not answer_text.startswith("General Forensic Knowledge:"):
+            answer_text = prefix + answer_text
+        return LLMQAResponse(
+            answer=answer_text,
+            abstained=False,
+            citations=[],
+            answer_type="general_forensic",
+        )
+
+    # Safety guardrail: never return a case_evidence answer when zero case chunks were provided
+    if not chunks:
+        return LLMQAResponse(
+            answer=ABSTENTION_MESSAGE,
+            abstained=True,
+            citations=[],
+            answer_type="abstained",
         )
 
     valid_citations = {c["citation"] for c in chunks}
@@ -261,4 +351,5 @@ def answer_question_grounded(question: str, chunks: List[Dict]) -> LLMQAResponse
         answer=parsed.answer,
         abstained=False,
         citations=combined,
+        answer_type="case_evidence",
     )

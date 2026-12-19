@@ -1,5 +1,6 @@
 """Chat-isolated ChromaDB RAG engine for FOR06 ForensicQuery."""
 
+import hashlib
 import json
 import logging
 import os
@@ -9,7 +10,7 @@ from typing import Dict, List, Optional
 
 import chromadb
 
-from file_parser import chunk_text, parse_file_bytes
+from file_parser import chunk_text, compute_evidence_fingerprint, parse_file_bytes
 from llm_client import (
     ABSTENTION_MESSAGE,
     answer_question_grounded,
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 DB_DIR = Path("./forensic_db")
 METADATA_FILE = DB_DIR / "metadata.json"
 COLLECTION_NAME = "forensic_evidence"
+KB_COLLECTION_NAME = "forensic_reference_kb"
+KB_FILE_PATH = Path(__file__).parent / "knowledge_base" / "forensic_reference.md"
+KB_META_FILE = DB_DIR / "forensic_kb_meta.json"
+KB_DISTANCE_THRESHOLD = 1.45
 
 DEFAULT_BLUEPRINT: List[str] = [
     "Timeline of key events and timestamps",
@@ -43,8 +48,115 @@ class ForensicRAGEngine:
             name=COLLECTION_NAME,
             metadata={"description": "Chat-isolated forensic evidence chunks"},
         )
+        # Dedicated global reference KB collection (never mixed with case evidence)
+        self._kb_collection = self._client.get_or_create_collection(
+            name=KB_COLLECTION_NAME,
+            metadata={"description": "Global forensic science reference knowledge base"},
+        )
         if not METADATA_FILE.exists():
             self._save_metadata({})
+        self.ensure_forensic_kb_indexed()
+
+    def ensure_forensic_kb_indexed(self) -> int:
+        """Idempotently index knowledge_base/forensic_reference.md into the global KB collection."""
+        if not KB_FILE_PATH.exists():
+            logger.warning("Global forensic reference KB file not found: %s", KB_FILE_PATH)
+            return 0
+
+        raw_bytes = KB_FILE_PATH.read_bytes()
+        file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+        with self._lock:
+            existing_count = self._kb_collection.count()
+            stored_sha = None
+            if KB_META_FILE.exists():
+                try:
+                    stored_sha = json.loads(KB_META_FILE.read_text(encoding="utf-8")).get("sha256")
+                except (json.JSONDecodeError, OSError):
+                    stored_sha = None
+
+            if existing_count > 0 and stored_sha == file_sha256:
+                return existing_count
+
+            # Clear stale KB chunks only (never touches per-chat case evidence collection)
+            if existing_count > 0:
+                stale_ids = self._kb_collection.get(include=[]).get("ids") or []
+                if stale_ids:
+                    self._kb_collection.delete(ids=stale_ids)
+
+            text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
+            chunks = chunk_text(text, chunk_size=200, overlap=30)
+            if chunks:
+                ids: List[str] = []
+                documents: List[str] = []
+                metadatas: List[Dict] = []
+                for idx, chunk_body in enumerate(chunks, start=1):
+                    citation = f"{KB_FILE_PATH.name}#c{idx}"
+                    ids.append(f"kb::{KB_FILE_PATH.name}::c{idx}")
+                    documents.append(chunk_body)
+                    metadatas.append(
+                        {
+                            "source": KB_FILE_PATH.name,
+                            "citation": citation,
+                            "kb": True,
+                            "sha256": file_sha256,
+                        }
+                    )
+                self._kb_collection.upsert(
+                    ids=ids,
+                    documents=documents,
+                    metadatas=metadatas,
+                )
+
+            DB_DIR.mkdir(parents=True, exist_ok=True)
+            KB_META_FILE.write_text(
+                json.dumps({"sha256": file_sha256, "chunk_count": len(chunks)}, indent=2),
+                encoding="utf-8",
+            )
+            logger.info(
+                "Indexed global forensic reference KB '%s' (%d chunks, sha256=%s).",
+                KB_FILE_PATH.name,
+                len(chunks),
+                file_sha256[:12],
+            )
+            return len(chunks)
+
+    def query_forensic_kb(
+        self,
+        question: str,
+        top_k: int = 4,
+        max_distance: Optional[float] = None,
+    ) -> List[Dict]:
+        """Query the global forensic reference KB for relevant general knowledge chunks."""
+        total = self.ensure_forensic_kb_indexed()
+        if total == 0:
+            return []
+
+        threshold = KB_DISTANCE_THRESHOLD if max_distance is None else max_distance
+        n_results = min(top_k, total)
+        results = self._kb_collection.query(
+            query_texts=[question],
+            n_results=n_results,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        docs = (results.get("documents") or [[]])[0]
+        metas = (results.get("metadatas") or [[]])[0]
+        distances = (results.get("distances") or [[]])[0]
+
+        chunks: List[Dict] = []
+        for doc, meta, dist in zip(docs, metas, distances):
+            dist_val = float(dist)
+            if dist_val <= threshold:
+                chunks.append(
+                    {
+                        "citation": meta.get("citation", "forensic_reference.md#c0"),
+                        "text": doc,
+                        "distance": dist_val,
+                        "metadata": meta,
+                    }
+                )
+        return chunks
 
     def _get_threshold(self) -> float:
         raw = os.getenv("ABSTENTION_DISTANCE_THRESHOLD", "1.25")
@@ -168,6 +280,7 @@ class ForensicRAGEngine:
         chat_id: str,
         uploaded_files: List[tuple[str, bytes]],
         summary_focus: Optional[str] = None,
+        file_fingerprints: Optional[List[Dict]] = None,
     ) -> UploadResponse:
         """Parse, chunk, index evidence files under chat_id, and build a guided summary."""
         indexed_files: List[EvidenceFile] = []
@@ -177,8 +290,13 @@ class ForensicRAGEngine:
             chat_files = list(metadata.get(chat_id, []))
             next_index = len(chat_files) + 1
 
-            for file_name, content in uploaded_files:
+            for idx, (file_name, content) in enumerate(uploaded_files):
                 safe_name = Path(file_name).name
+                fingerprint = (
+                    file_fingerprints[idx]
+                    if file_fingerprints and idx < len(file_fingerprints)
+                    else compute_evidence_fingerprint(content)
+                )
                 file_type, extracted_text = parse_file_bytes(safe_name, content)
                 evidence_id = f"e{next_index}"
                 next_index += 1
@@ -199,6 +317,9 @@ class ForensicRAGEngine:
                                 "file_name": safe_name,
                                 "file_type": file_type,
                                 "citation": citation,
+                                "sha256": fingerprint["sha256"],
+                                "size_bytes": fingerprint["size_bytes"],
+                                "uploaded_at": fingerprint["uploaded_at"],
                             }
                         )
                     self._collection.upsert(
@@ -207,7 +328,15 @@ class ForensicRAGEngine:
                         metadatas=metadatas,
                     )
 
-                record = EvidenceFile(evidence_id=evidence_id, name=safe_name, type=file_type)
+                record = EvidenceFile(
+                    evidence_id=evidence_id,
+                    name=safe_name,
+                    type=file_type,
+                    sha256=fingerprint["sha256"],
+                    size_bytes=fingerprint["size_bytes"],
+                    uploaded_at=fingerprint["uploaded_at"],
+                    chunk_count=len(chunks),
+                )
                 indexed_files.append(record)
                 chat_files.append(record.model_dump())
 
@@ -230,61 +359,123 @@ class ForensicRAGEngine:
             summary=summary,
         )
 
+    def summarize_chat(
+        self,
+        chat_id: str,
+        summary_focus: Optional[str] = None,
+    ) -> Optional[SummaryOutput]:
+        """Regenerate the cited Case Brief from already-indexed chunks for chat_id."""
+        all_chunks = self._get_all_chat_chunks(chat_id)
+        if not all_chunks:
+            return None
+
+        topics = list(DEFAULT_BLUEPRINT)
+        if summary_focus and summary_focus.strip():
+            topics.append(f"Priority investigation focus: {summary_focus.strip()}")
+
+        summary_chunks = self._select_summary_chunks(chat_id, topics)
+        return generate_guided_summary(summary_chunks, topics)
+
+    def delete_chat(self, chat_id: str) -> None:
+        """Safely and idempotently delete all ChromaDB chunks and metadata for chat_id."""
+        with self._lock:
+            try:
+                existing = self._collection.get(where={"chat_id": chat_id}, include=[])
+                if existing.get("ids"):
+                    self._collection.delete(where={"chat_id": chat_id})
+            except Exception as exc:
+                logger.warning("Ignoring ChromaDB delete error for chat '%s': %s", chat_id, exc)
+
+            metadata = self._load_metadata()
+            if chat_id in metadata:
+                del metadata[chat_id]
+                self._save_metadata(metadata)
+
     def ask_question(
         self,
         chat_id: str,
         question: str,
         active_evidence_ids: Optional[List[str]] = None,
     ) -> AskResponse:
-        """Retrieve top 5 chunks, enforce two-layer abstention, and return cited proof."""
-        retrieved = self._query_chunks(
+        """Retrieve case chunks + global KB chunks, enforce strict grounding in one LLM call."""
+        retrieved_case = self._query_chunks(
             chat_id=chat_id,
             query_text=question,
             top_k=5,
             active_evidence_ids=active_evidence_ids,
         )
-        excerpts = [
+
+        # Layer 1 distance gate for case evidence (strictly isolated to chat_id)
+        threshold = self._get_threshold()
+        case_chunks: List[Dict] = []
+        if retrieved_case:
+            best_distance = min(item["distance"] for item in retrieved_case)
+            if best_distance <= threshold:
+                case_chunks = retrieved_case
+            else:
+                logger.info(
+                    "Case Layer 1 gate filtered out chunks for chat '%s': best_distance=%.4f > threshold=%.4f",
+                    chat_id,
+                    best_distance,
+                    threshold,
+                )
+
+        # Retrieve global forensic reference KB chunks (never mixed into case excerpts/evidence)
+        kb_chunks = self.query_forensic_kb(question=question, top_k=4)
+
+        case_excerpts = [
             Excerpt(source=item["citation"], text=item["text"])
-            for item in retrieved
+            for item in case_chunks
         ]
 
-        # Layer 1: Distance check (no LLM call when no chunks or best distance > threshold)
-        threshold = self._get_threshold()
-        if not retrieved:
-            return AskResponse(
-                answer=ABSTENTION_MESSAGE,
-                abstained=True,
-                citations=[],
-                excerpts=[],
-            )
-
-        best_distance = min(item["distance"] for item in retrieved)
-        if best_distance > threshold:
-            logger.info(
-                "Layer 1 abstention for chat '%s': best_distance=%.4f > threshold=%.4f",
-                chat_id,
-                best_distance,
-                threshold,
-            )
-            return AskResponse(
-                answer=ABSTENTION_MESSAGE,
-                abstained=True,
-                citations=[],
-                excerpts=excerpts,
-            )
-
-        # Layer 2: LLM grounding check with safe fallback on API failure
+        # Single Gemini call handles routing + grounding across case evidence and reference KB
         try:
-            llm_result = answer_question_grounded(question, retrieved)
+            llm_result = answer_question_grounded(
+                question=question,
+                chunks=case_chunks,
+                kb_chunks=kb_chunks,
+            )
+
+            answer_type = llm_result.answer_type
+            if llm_result.abstained or answer_type == "abstained":
+                return AskResponse(
+                    answer=ABSTENTION_MESSAGE,
+                    abstained=True,
+                    citations=[],
+                    excerpts=case_excerpts,
+                    answer_type="abstained",
+                )
+
+            if answer_type == "general_forensic":
+                # Keep citations empty for general KB answers so frontend citation chips
+                # never attempt to open forensic_reference.md in the case-evidence drawer
+                return AskResponse(
+                    answer=llm_result.answer,
+                    abstained=False,
+                    citations=[],
+                    excerpts=[],
+                    answer_type="general_forensic",
+                )
+
+            # Grounded case evidence answer
             return AskResponse(
                 answer=llm_result.answer,
-                abstained=llm_result.abstained,
+                abstained=False,
                 citations=llm_result.citations,
-                excerpts=excerpts,
+                excerpts=case_excerpts,
+                answer_type="case_evidence",
             )
         except Exception as exc:
             logger.error("LLM Q&A failed for chat '%s': %s", chat_id, exc)
-            top_excerpts = excerpts[:3]
+            if not case_chunks:
+                return AskResponse(
+                    answer=ABSTENTION_MESSAGE,
+                    abstained=True,
+                    citations=[],
+                    excerpts=[],
+                    answer_type="abstained",
+                )
+            top_excerpts = case_excerpts[:3]
             fallback_citations = [ex.source for ex in top_excerpts]
             bullet_lines = [f"- {ex.text} [{ex.source}]" for ex in top_excerpts]
             fallback_answer = (
@@ -295,5 +486,6 @@ class ForensicRAGEngine:
                 answer=fallback_answer,
                 abstained=False,
                 citations=fallback_citations,
-                excerpts=excerpts,
+                excerpts=case_excerpts,
+                answer_type="case_evidence",
             )
