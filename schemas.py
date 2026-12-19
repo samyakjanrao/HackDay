@@ -99,6 +99,13 @@ class DeleteChatResponse(BaseModel):
     status: str = "deleted"
 
 
+class UserChatsResponse(BaseModel):
+    chats: List[str] = Field(
+        default_factory=list,
+        description="List of chat_ids owned by the authenticated user",
+    )
+
+
 class SpeakRequest(BaseModel):
     text: str
     voice_id: Optional[str] = None

@@ -4,15 +4,19 @@ import io
 import logging
 import os
 import re
+import sqlite3
+import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
 from elevenlabs.client import ElevenLabs
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
+from auth import get_current_user
 from file_parser import (
     InvalidUploadError,
     MAX_UPLOAD_FILE_BYTES,
@@ -20,7 +24,7 @@ from file_parser import (
     compute_evidence_fingerprint,
 )
 from llm_client import LLMServiceError
-from rag_engine import ForensicRAGEngine
+from rag_engine import DB_DIR, ForensicRAGEngine
 from report_generator import build_forensic_report_pdf, safe_report_filename
 from schemas import (
     AskRequest,
@@ -32,6 +36,7 @@ from schemas import (
     SummarizeRequest,
     SummaryOutput,
     UploadResponse,
+    UserChatsResponse,
 )
 
 # Load environment variables from .env before initializing services
@@ -51,18 +56,105 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Allow separate frontend apps (local or LAN/Wi-Fi) to connect cleanly without CORS errors
+# Allow separate frontend apps (local or LAN/Wi-Fi) including Authorization header
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*"],  # Allows Authorization: Bearer <token> and Content-Type
     expose_headers=["Content-Disposition", "X-Report-SHA256"],
 )
 
 # Initialize the local ChromaDB-backed RAG engine
 rag_engine = ForensicRAGEngine()
+
+# Lightweight SQLite store mapping chat_id -> owner_user_id (gitignored inside forensic_db/)
+CASE_OWNERS_DB = DB_DIR / "case_owners.sqlite3"
+_owners_lock = threading.Lock()
+
+
+def _init_case_owners_db() -> None:
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(CASE_OWNERS_DB) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS case_owners (
+                chat_id TEXT PRIMARY KEY,
+                owner_user_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_case_owners_owner ON case_owners(owner_user_id)"
+        )
+        conn.commit()
+
+
+_init_case_owners_db()
+
+
+def get_case_owner(chat_id: str) -> Optional[str]:
+    """Return the owner_user_id for chat_id, or None if unassigned."""
+    with _owners_lock, sqlite3.connect(CASE_OWNERS_DB) as conn:
+        row = conn.execute(
+            "SELECT owner_user_id FROM case_owners WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def save_case_owner(chat_id: str, owner_user_id: str) -> None:
+    """Bind chat_id to owner_user_id atomically."""
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _owners_lock, sqlite3.connect(CASE_OWNERS_DB) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO case_owners (chat_id, owner_user_id, created_at) VALUES (?, ?, ?)",
+            (chat_id, owner_user_id, now_iso),
+        )
+        conn.commit()
+
+
+def list_user_cases(owner_user_id: str) -> List[str]:
+    """Return all chat_ids owned by owner_user_id ordered by creation time."""
+    with _owners_lock, sqlite3.connect(CASE_OWNERS_DB) as conn:
+        rows = conn.execute(
+            "SELECT chat_id FROM case_owners WHERE owner_user_id = ? ORDER BY created_at DESC",
+            (owner_user_id,),
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def delete_case_owner(chat_id: str) -> None:
+    """Remove ownership entry for chat_id if present."""
+    with _owners_lock, sqlite3.connect(CASE_OWNERS_DB) as conn:
+        conn.execute("DELETE FROM case_owners WHERE chat_id = ?", (chat_id,))
+        conn.commit()
+
+
+def assert_case_owner(
+    chat_id: str,
+    user_id: str,
+    create_if_missing: bool = False,
+) -> None:
+    """Enforce strict per-user case ownership (404 if missing, 403 if owned by another user)."""
+    owner = get_case_owner(chat_id)
+    if owner is None:
+        if create_if_missing:
+            save_case_owner(chat_id, user_id)
+            owner = get_case_owner(chat_id)
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Case '{chat_id}' not found.",
+            )
+    if owner != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: you do not have access to this case.",
+        )
+
 
 # In-memory per-chat caches powering the forensic PDF report endpoint
 CASE_EVIDENCE_META: Dict[str, List[dict]] = {}
@@ -73,8 +165,14 @@ CASE_SUMMARY_FOCUS: Dict[str, str] = {}
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check() -> HealthResponse:
-    """Simple liveness probe."""
+    """Simple public liveness probe (unauthenticated for Render health checks)."""
     return HealthResponse(status="ok")
+
+
+@app.get("/chats", response_model=UserChatsResponse, tags=["Cases"])
+def list_chats(current_user: dict = Depends(get_current_user)) -> UserChatsResponse:
+    """Return all chat_ids owned by the authenticated user."""
+    return UserChatsResponse(chats=list_user_cases(current_user["user_id"]))
 
 
 @app.post("/chats/{chat_id}/upload", response_model=UploadResponse, tags=["Evidence"])
@@ -82,8 +180,12 @@ async def upload_evidence(
     chat_id: str,
     files: List[UploadFile] = File(...),
     summary_focus: Optional[str] = Form(default=None),
+    current_user: dict = Depends(get_current_user),
 ) -> UploadResponse:
-    """Upload, parse, chunk, and index evidence files under a specific chat_id."""
+    """Upload, parse, chunk, and index evidence files under a specific (user_id, chat_id)."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=True)
+
     if not files:
         raise HTTPException(status_code=400, detail="At least one file is required.")
 
@@ -120,6 +222,7 @@ async def upload_evidence(
             uploaded_files=uploaded_payload,
             summary_focus=summary_focus,
             file_fingerprints=file_fingerprints,
+            user_id=user_id,
         )
     except InvalidUploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -148,14 +251,26 @@ async def upload_evidence(
 
 
 @app.get("/chats/{chat_id}/evidence", response_model=EvidenceListResponse, tags=["Evidence"])
-def get_evidence(chat_id: str) -> EvidenceListResponse:
-    """List all evidence files indexed under a specific chat_id."""
-    return EvidenceListResponse(files=rag_engine.list_evidence(chat_id))
+def get_evidence(
+    chat_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> EvidenceListResponse:
+    """List all evidence files indexed under a specific owned chat_id."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=False)
+    return EvidenceListResponse(files=rag_engine.list_evidence(chat_id, user_id=user_id))
 
 
 @app.post("/chats/{chat_id}/ask", response_model=AskResponse, tags=["Q&A"])
-def ask_evidence(chat_id: str, request: AskRequest) -> AskResponse:
-    """Answer a question strictly from this chat's evidence with citations and abstention."""
+def ask_evidence(
+    chat_id: str,
+    request: AskRequest,
+    current_user: dict = Depends(get_current_user),
+) -> AskResponse:
+    """Answer a question strictly from this user's owned chat evidence."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=False)
+
     question = request.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
@@ -164,6 +279,7 @@ def ask_evidence(chat_id: str, request: AskRequest) -> AskResponse:
         chat_id=chat_id,
         question=question,
         active_evidence_ids=request.active_evidence_ids,
+        user_id=user_id,
     )
 
     CASE_QA_HISTORY.setdefault(chat_id, []).append(
@@ -181,11 +297,17 @@ def ask_evidence(chat_id: str, request: AskRequest) -> AskResponse:
 
 
 @app.get("/chats/{chat_id}/report", tags=["Report"])
-def download_case_report(chat_id: str) -> Response:
+def download_case_report(
+    chat_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> Response:
     """Generate and download an in-memory forensic PDF integrity & audit report."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=False)
+
     evidence_items = CASE_EVIDENCE_META.get(chat_id)
     if evidence_items is None:
-        persisted = rag_engine.list_evidence(chat_id)
+        persisted = rag_engine.list_evidence(chat_id, user_id=user_id)
         evidence_items = [item.model_dump() for item in persisted]
 
     summary = CASE_BRIEFS.get(chat_id)
@@ -220,12 +342,20 @@ def download_case_report(chat_id: str) -> Response:
 def summarize_case(
     chat_id: str,
     request: Optional[SummarizeRequest] = Body(default=None),
+    current_user: dict = Depends(get_current_user),
 ) -> SummaryOutput:
     """Regenerate the cited Case Brief from already-indexed chunks without re-uploading."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=False)
+
     provided_focus = (request.summary_focus or "").strip() if request and request.summary_focus else ""
     effective_focus = provided_focus or CASE_SUMMARY_FOCUS.get(chat_id)
 
-    summary = rag_engine.summarize_chat(chat_id=chat_id, summary_focus=effective_focus)
+    summary = rag_engine.summarize_chat(
+        chat_id=chat_id,
+        summary_focus=effective_focus,
+        user_id=user_id,
+    )
     if summary is None:
         raise HTTPException(
             status_code=404,
@@ -240,9 +370,16 @@ def summarize_case(
 
 
 @app.delete("/chats/{chat_id}", response_model=DeleteChatResponse, tags=["Evidence"])
-def delete_chat(chat_id: str) -> DeleteChatResponse:
-    """Safely and idempotently delete all evidence and cached state for a chat_id."""
-    rag_engine.delete_chat(chat_id)
+def delete_chat(
+    chat_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> DeleteChatResponse:
+    """Delete all evidence, ownership record, and cached state for an owned chat_id."""
+    user_id = current_user["user_id"]
+    assert_case_owner(chat_id, user_id, create_if_missing=False)
+
+    rag_engine.delete_chat(chat_id, user_id=user_id)
+    delete_case_owner(chat_id)
     CASE_EVIDENCE_META.pop(chat_id, None)
     CASE_BRIEFS.pop(chat_id, None)
     CASE_QA_HISTORY.pop(chat_id, None)

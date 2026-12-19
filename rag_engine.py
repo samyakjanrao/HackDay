@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -22,6 +23,7 @@ from schemas import AskResponse, EvidenceFile, Excerpt, SummaryOutput, UploadRes
 logger = logging.getLogger(__name__)
 
 DB_DIR = Path("./forensic_db")
+UPLOADS_DIR = Path("./uploads")
 METADATA_FILE = DB_DIR / "metadata.json"
 COLLECTION_NAME = "forensic_evidence"
 KB_COLLECTION_NAME = "forensic_reference_kb"
@@ -190,31 +192,56 @@ class ForensicRAGEngine:
         with METADATA_FILE.open("w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2, ensure_ascii=False)
 
+    def _sanitize_path_segment(self, value: str, fallback: str = "item") -> str:
+        """Sanitize user/chat/file path segments to prevent path traversal."""
+        cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (value or "").strip()).strip("._-")
+        return cleaned or fallback
+
+    def _chat_upload_dir(self, user_id: str, chat_id: str) -> Path:
+        """Resolve uploads/{user_id}/{chat_id}/ strictly within UPLOADS_DIR."""
+        base = UPLOADS_DIR.resolve()
+        safe_user = self._sanitize_path_segment(user_id, "user")
+        safe_chat = self._sanitize_path_segment(chat_id, "chat")
+        target = (base / safe_user / safe_chat).resolve()
+        target.relative_to(base)  # Raises ValueError if traversal escapes UPLOADS_DIR
+        return target
+
+    def _meta_key(self, chat_id: str, user_id: Optional[str] = None) -> str:
+        return f"{user_id}::{chat_id}" if user_id else chat_id
+
     def _build_where_filter(
         self,
         chat_id: str,
         active_evidence_ids: Optional[List[str]] = None,
+        user_id: Optional[str] = None,
     ) -> Dict:
-        """Always isolate queries by chat_id, optionally restricting to active_evidence_ids."""
+        """Always isolate queries by user_id + chat_id (and optional active_evidence_ids)."""
         clean_ids = [eid.strip() for eid in (active_evidence_ids or []) if eid and eid.strip()]
+        clauses: List[Dict] = []
+        if user_id:
+            clauses.append({"user_id": user_id})
+        clauses.append({"chat_id": chat_id})
         if clean_ids:
-            return {
-                "$and": [
-                    {"chat_id": chat_id},
-                    {"evidence_id": {"$in": clean_ids}},
-                ]
-            }
-        return {"chat_id": chat_id}
+            clauses.append({"evidence_id": {"$in": clean_ids}})
+        if len(clauses) == 1:
+            return clauses[0]
+        return {"$and": clauses}
 
-    def list_evidence(self, chat_id: str) -> List[EvidenceFile]:
-        """Return all uploaded evidence files for a single chat_id."""
+    def list_evidence(self, chat_id: str, user_id: Optional[str] = None) -> List[EvidenceFile]:
+        """Return all uploaded evidence files for a single (user_id, chat_id)."""
+        key = self._meta_key(chat_id, user_id)
         with self._lock:
             metadata = self._load_metadata()
-            records = metadata.get(chat_id, [])
+            records = metadata.get(key, [])
         return [EvidenceFile(**record) for record in records]
 
-    def _next_evidence_index(self, chat_id: str, chat_files: List[Dict]) -> int:
-        """Compute the next non-colliding numeric evidence index (e1, e2, ...) for chat_id."""
+    def _next_evidence_index(
+        self,
+        chat_id: str,
+        chat_files: List[Dict],
+        user_id: Optional[str] = None,
+    ) -> int:
+        """Compute the next non-colliding numeric evidence index (e1, e2, ...) for (user_id, chat_id)."""
         pattern = re.compile(r"^e(\d+)$")
         max_index = 0
 
@@ -226,8 +253,9 @@ class ForensicRAGEngine:
 
         # Also inspect existing ChromaDB chunks in case metadata.json was reset/out-of-sync
         try:
+            where_filter = self._build_where_filter(chat_id, user_id=user_id)
             existing = self._collection.get(
-                where={"chat_id": chat_id},
+                where=where_filter,
                 include=["metadatas"],
             )
             for meta in existing.get("metadatas") or []:
@@ -240,10 +268,11 @@ class ForensicRAGEngine:
 
         return max_index + 1
 
-    def _get_all_chat_chunks(self, chat_id: str) -> List[Dict]:
-        """Fetch every chunk belonging strictly to chat_id."""
+    def _get_all_chat_chunks(self, chat_id: str, user_id: Optional[str] = None) -> List[Dict]:
+        """Fetch every chunk belonging strictly to (user_id, chat_id)."""
+        where_filter = self._build_where_filter(chat_id, user_id=user_id)
         results = self._collection.get(
-            where={"chat_id": chat_id},
+            where=where_filter,
             include=["documents", "metadatas"],
         )
         chunks: List[Dict] = []
@@ -269,9 +298,10 @@ class ForensicRAGEngine:
         query_text: str,
         top_k: int = 5,
         active_evidence_ids: Optional[List[str]] = None,
+        user_id: Optional[str] = None,
     ) -> List[Dict]:
-        """Query ChromaDB strictly scoped to chat_id (and optional active_evidence_ids)."""
-        where_filter = self._build_where_filter(chat_id, active_evidence_ids)
+        """Query ChromaDB strictly scoped to (user_id, chat_id) and optional active_evidence_ids."""
+        where_filter = self._build_where_filter(chat_id, active_evidence_ids, user_id=user_id)
         # Count matching documents first so n_results never exceeds available chunks
         matching = self._collection.get(where=where_filter, include=[])
         available_count = len(matching.get("ids") or [])
@@ -311,6 +341,7 @@ class ForensicRAGEngine:
         active_evidence_ids: Optional[List[str]] = None,
         per_file_k: int = 3,
         max_total: int = 12,
+        user_id: Optional[str] = None,
     ) -> List[Dict]:
         """Retrieve chunks balanced across active evidence files so one file cannot crowd out another."""
         clean_ids: List[str] = []
@@ -323,7 +354,10 @@ class ForensicRAGEngine:
 
         # When no active_evidence_ids are explicitly sent, discover all distinct evidence_ids in chat
         if not clean_ids:
-            all_meta = self._collection.get(where={"chat_id": chat_id}, include=["metadatas"])
+            all_meta = self._collection.get(
+                where=self._build_where_filter(chat_id, user_id=user_id),
+                include=["metadatas"],
+            )
             for meta in all_meta.get("metadatas") or []:
                 eid = str((meta or {}).get("evidence_id", "")).strip()
                 if eid and eid not in seen_eids:
@@ -340,18 +374,20 @@ class ForensicRAGEngine:
                 query_text=query_text,
                 top_k=5,
                 active_evidence_ids=clean_ids,
+                user_id=user_id,
             )
 
         # Balanced retrieval: guarantee representation from each active evidence file
         per_file_best: Dict[str, Dict] = {}
         combined_by_id: Dict[str, Dict] = {}
 
-        # Also validate the multi-file $and/$in query filter directly
+        # Also execute the multi-file $and/$in query filter directly
         overall_matches = self._query_chunks(
             chat_id=chat_id,
             query_text=query_text,
             top_k=max_total,
             active_evidence_ids=clean_ids,
+            user_id=user_id,
         )
         for item in overall_matches:
             combined_by_id[item["chunk_id"]] = item
@@ -362,6 +398,7 @@ class ForensicRAGEngine:
                 query_text=query_text,
                 top_k=per_file_k,
                 active_evidence_ids=[eid],
+                user_id=user_id,
             )
             if matches:
                 per_file_best[eid] = matches[0]
@@ -382,9 +419,14 @@ class ForensicRAGEngine:
 
         return sorted(selected.values(), key=lambda c: c["distance"])
 
-    def _select_summary_chunks(self, chat_id: str, topics: List[str]) -> List[Dict]:
+    def _select_summary_chunks(
+        self,
+        chat_id: str,
+        topics: List[str],
+        user_id: Optional[str] = None,
+    ) -> List[Dict]:
         """Use all chunks if <= 15; otherwise gather top unique chunks per topic + one per file."""
-        all_chunks = self._get_all_chat_chunks(chat_id)
+        all_chunks = self._get_all_chat_chunks(chat_id, user_id=user_id)
         if len(all_chunks) <= 15:
             return all_chunks
 
@@ -399,7 +441,12 @@ class ForensicRAGEngine:
                 selected[key] = chunk
 
         for topic in topics:
-            matches = self._query_chunks(chat_id=chat_id, query_text=topic, top_k=4)
+            matches = self._query_chunks(
+                chat_id=chat_id,
+                query_text=topic,
+                top_k=4,
+                user_id=user_id,
+            )
             for match in matches:
                 key = match.get("chunk_id") or match["citation"]
                 selected[key] = match
@@ -411,17 +458,22 @@ class ForensicRAGEngine:
         uploaded_files: List[tuple[str, bytes]],
         summary_focus: Optional[str] = None,
         file_fingerprints: Optional[List[Dict]] = None,
+        user_id: str = "legacy",
     ) -> UploadResponse:
-        """Parse, chunk, index evidence files under chat_id, and build a guided summary."""
+        """Parse, store, chunk, index evidence files under (user_id, chat_id), and summarize."""
         indexed_files: List[EvidenceFile] = []
+        meta_key = self._meta_key(chat_id, user_id)
+        upload_dir = self._chat_upload_dir(user_id, chat_id)
 
         with self._lock:
             metadata = self._load_metadata()
-            chat_files = list(metadata.get(chat_id, []))
-            next_index = self._next_evidence_index(chat_id, chat_files)
+            chat_files = list(metadata.get(meta_key, []))
+            next_index = self._next_evidence_index(chat_id, chat_files, user_id=user_id)
+            upload_dir.mkdir(parents=True, exist_ok=True)
 
             for idx, (file_name, content) in enumerate(uploaded_files):
                 safe_name = Path(file_name).name
+                disk_name = self._sanitize_path_segment(safe_name, "evidence")
                 fingerprint = (
                     file_fingerprints[idx]
                     if file_fingerprints and idx < len(file_fingerprints)
@@ -430,6 +482,11 @@ class ForensicRAGEngine:
                 file_type, extracted_text = parse_file_bytes(safe_name, content)
                 evidence_id = f"e{next_index}"
                 next_index += 1
+
+                # Save original unmodified bytes under uploads/{user_id}/{chat_id}/
+                saved_path = (upload_dir / f"{evidence_id}_{disk_name}").resolve()
+                saved_path.relative_to(upload_dir.resolve())
+                saved_path.write_bytes(content)
 
                 # Guarantee every uploaded image produces at least one searchable chunk
                 if file_type == "image" and not (extracted_text or "").strip():
@@ -447,14 +504,17 @@ class ForensicRAGEngine:
                     metadatas: List[Dict] = []
                     for chunk_idx, chunk_body in enumerate(chunks, start=1):
                         citation = f"{safe_name}#c{chunk_idx}"
-                        ids.append(f"{chat_id}::{evidence_id}::c{chunk_idx}")
+                        ids.append(f"{user_id}::{chat_id}::{evidence_id}::c{chunk_idx}")
                         documents.append(chunk_body)
                         metadatas.append(
                             {
+                                "user_id": user_id,
                                 "chat_id": chat_id,
                                 "evidence_id": evidence_id,
+                                "filename": safe_name,
                                 "file_name": safe_name,
                                 "file_type": file_type,
+                                "chunk_index": chunk_idx,
                                 "citation": citation,
                                 "sha256": fingerprint["sha256"],
                                 "size_bytes": fingerprint["size_bytes"],
@@ -479,7 +539,8 @@ class ForensicRAGEngine:
                     chunks_indexed=len(chunks),
                 )
                 logger.info(
-                    "UPLOAD chat_id=%s evidence_id=%s filename=%s type=%s extracted_chars=%d chunks_indexed=%d",
+                    "UPLOAD user_id=%s chat_id=%s evidence_id=%s filename=%s type=%s extracted_chars=%d chunks_indexed=%d",
+                    user_id,
                     chat_id,
                     evidence_id,
                     safe_name,
@@ -490,7 +551,7 @@ class ForensicRAGEngine:
                 indexed_files.append(record)
                 chat_files.append(record.model_dump())
 
-            metadata[chat_id] = chat_files
+            metadata[meta_key] = chat_files
             self._save_metadata(metadata)
 
         # Build guided summary blueprint (+ optional user focus)
@@ -498,8 +559,8 @@ class ForensicRAGEngine:
         if summary_focus and summary_focus.strip():
             topics.append(f"Priority investigation focus: {summary_focus.strip()}")
 
-        all_chunks_count = len(self._get_all_chat_chunks(chat_id))
-        summary_chunks = self._select_summary_chunks(chat_id, topics)
+        all_chunks_count = len(self._get_all_chat_chunks(chat_id, user_id=user_id))
+        summary_chunks = self._select_summary_chunks(chat_id, topics, user_id=user_id)
         summary: SummaryOutput = generate_guided_summary(summary_chunks, topics)
 
         return UploadResponse(
@@ -513,9 +574,10 @@ class ForensicRAGEngine:
         self,
         chat_id: str,
         summary_focus: Optional[str] = None,
+        user_id: Optional[str] = None,
     ) -> Optional[SummaryOutput]:
-        """Regenerate the cited Case Brief from already-indexed chunks for chat_id."""
-        all_chunks = self._get_all_chat_chunks(chat_id)
+        """Regenerate the cited Case Brief from already-indexed chunks for (user_id, chat_id)."""
+        all_chunks = self._get_all_chat_chunks(chat_id, user_id=user_id)
         if not all_chunks:
             return None
 
@@ -523,22 +585,61 @@ class ForensicRAGEngine:
         if summary_focus and summary_focus.strip():
             topics.append(f"Priority investigation focus: {summary_focus.strip()}")
 
-        summary_chunks = self._select_summary_chunks(chat_id, topics)
+        summary_chunks = self._select_summary_chunks(chat_id, topics, user_id=user_id)
         return generate_guided_summary(summary_chunks, topics)
 
-    def delete_chat(self, chat_id: str) -> None:
-        """Safely and idempotently delete all ChromaDB chunks and metadata for chat_id."""
+    def delete_chat(self, chat_id: str, user_id: Optional[str] = None) -> None:
+        """Safely and idempotently delete all ChromaDB chunks, files, and metadata for (user_id, chat_id)."""
+        where_filter = self._build_where_filter(chat_id, user_id=user_id)
+        meta_key = self._meta_key(chat_id, user_id)
         with self._lock:
             try:
-                existing = self._collection.get(where={"chat_id": chat_id}, include=[])
+                existing = self._collection.get(where=where_filter, include=[])
                 if existing.get("ids"):
-                    self._collection.delete(where={"chat_id": chat_id})
+                    self._collection.delete(where=where_filter)
             except Exception as exc:
                 logger.warning("Ignoring ChromaDB delete error for chat '%s': %s", chat_id, exc)
 
+            if user_id:
+                try:
+                    upload_dir = self._chat_upload_dir(user_id, chat_id)
+                    if upload_dir.exists():
+                        shutil.rmtree(upload_dir, ignore_errors=True)
+                except ValueError:
+                    pass
+
             metadata = self._load_metadata()
-            if chat_id in metadata:
-                del metadata[chat_id]
+            if meta_key in metadata:
+                del metadata[meta_key]
+                self._save_metadata(metadata)
+
+    def delete_evidence_file(self, chat_id: str, evidence_id: str, user_id: str) -> None:
+        """Delete a single evidence file's chunks strictly scoped by (user_id, chat_id, evidence_id)."""
+        where_filter = {
+            "$and": [
+                {"user_id": user_id},
+                {"chat_id": chat_id},
+                {"evidence_id": evidence_id},
+            ]
+        }
+        meta_key = self._meta_key(chat_id, user_id)
+        with self._lock:
+            try:
+                existing = self._collection.get(where=where_filter, include=[])
+                if existing.get("ids"):
+                    self._collection.delete(where=where_filter)
+            except Exception as exc:
+                logger.warning(
+                    "Ignoring ChromaDB delete error for file '%s/%s': %s",
+                    chat_id,
+                    evidence_id,
+                    exc,
+                )
+            metadata = self._load_metadata()
+            if meta_key in metadata:
+                metadata[meta_key] = [
+                    r for r in metadata[meta_key] if r.get("evidence_id") != evidence_id
+                ]
                 self._save_metadata(metadata)
 
     def ask_question(
@@ -546,6 +647,7 @@ class ForensicRAGEngine:
         chat_id: str,
         question: str,
         active_evidence_ids: Optional[List[str]] = None,
+        user_id: Optional[str] = None,
     ) -> AskResponse:
         """Retrieve balanced case chunks + global KB chunks, enforce strict grounding in one LLM call."""
         retrieved_case = self._query_chunks_balanced(
@@ -554,6 +656,7 @@ class ForensicRAGEngine:
             active_evidence_ids=active_evidence_ids,
             per_file_k=3,
             max_total=12,
+            user_id=user_id,
         )
         retrieved_ids = [
             f"{item.get('chunk_id', item['citation'])}(dist={item['distance']:.3f})"
