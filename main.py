@@ -13,7 +13,12 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
-from file_parser import classify_file, compute_evidence_fingerprint
+from file_parser import (
+    InvalidUploadError,
+    MAX_UPLOAD_FILE_BYTES,
+    classify_file,
+    compute_evidence_fingerprint,
+)
 from rag_engine import ForensicRAGEngine
 from report_generator import build_forensic_report_pdf, safe_report_filename
 from schemas import (
@@ -86,7 +91,7 @@ async def upload_evidence(
     for upload in files:
         filename = upload.filename or ""
         try:
-            classify_file(filename)
+            classify_file(filename, content_type=upload.content_type)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -96,7 +101,15 @@ async def upload_evidence(
                 status_code=400,
                 detail=f"Uploaded file '{filename}' is empty.",
             )
-        # Fingerprint the original unmodified bytes before any parsing or OCR
+        if len(content) > MAX_UPLOAD_FILE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Uploaded file '{filename}' exceeds the "
+                    f"{MAX_UPLOAD_FILE_BYTES // (1024 * 1024)} MB limit."
+                ),
+            )
+        # Fingerprint the original unmodified bytes before any preprocessing, parsing, or OCR
         file_fingerprints.append(compute_evidence_fingerprint(content))
         uploaded_payload.append((filename, content))
 
@@ -107,6 +120,8 @@ async def upload_evidence(
             summary_focus=summary_focus,
             file_fingerprints=file_fingerprints,
         )
+    except InvalidUploadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500,
@@ -227,7 +242,7 @@ def delete_chat(chat_id: str) -> DeleteChatResponse:
     CASE_BRIEFS.pop(chat_id, None)
     CASE_QA_HISTORY.pop(chat_id, None)
     CASE_SUMMARY_FOCUS.pop(chat_id, None)
-    return DeleteChatResponse(status="deleted", chat_id=chat_id)
+    return DeleteChatResponse(deleted=True, chat_id=chat_id, status="deleted")
 
 
 # --- Speaking Mode (ElevenLabs STT & TTS) ---

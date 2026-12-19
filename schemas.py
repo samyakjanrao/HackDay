@@ -86,8 +86,9 @@ class SummarizeRequest(BaseModel):
 
 
 class DeleteChatResponse(BaseModel):
-    status: str = "deleted"
+    deleted: bool = True
     chat_id: str
+    status: str = "deleted"
 
 
 class SpeakRequest(BaseModel):

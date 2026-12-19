@@ -5,6 +5,10 @@ import {
   MessageSquare,
   Image as ImageIcon,
   Upload,
+<<<<<<< HEAD
+=======
+  Camera,
+>>>>>>> 13d68a6c9f0d689c4f18152346c12db8040f7910
   Copy,
   Check,
 } from 'lucide-react';
@@ -34,6 +38,10 @@ export default function EvidenceList({
   onSelectAll,
   onSelectNone,
   onUploadFiles,
+<<<<<<< HEAD
+=======
+  onOpenCamera,
+>>>>>>> 13d68a6c9f0d689c4f18152346c12db8040f7910
   isUploading,
 }) {
   const [staged, setStaged] = useState([]);
@@ -231,6 +239,7 @@ export default function EvidenceList({
 
       {/* Bottom Compact Dropzone + Staging */}
       <div className="shrink-0 border-t border-hairline bg-canvas/60 px-4 py-3.5 space-y-3">
+<<<<<<< HEAD
         <div
           onDragEnter={(e) => {
             e.preventDefault();
@@ -278,6 +287,69 @@ export default function EvidenceList({
           />
           <Upload className="h-4 w-4 shrink-0" />
           <span className="text-[13px] font-medium">Add evidence</span>
+=======
+        <div className="flex items-stretch gap-2">
+          <div
+            onDragEnter={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              stageIncoming(e.dataTransfer?.files);
+            }}
+            onClick={() => inputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            className={clsx(
+              'flex h-[64px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-dashed transition-colors duration-150',
+              isDragging
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-hairline-strong bg-surface text-ink-500 hover:border-ink-400 hover:text-ink-900',
+            )}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              multiple
+              accept={ACCEPT_ATTR}
+              onChange={(e) => {
+                stageIncoming(e.target.files);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+            <Upload className="h-4 w-4 shrink-0" />
+            <span className="text-[13px] font-medium">Add evidence</span>
+          </div>
+
+          {onOpenCamera && (
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={onOpenCamera}
+              className="flex h-[64px] shrink-0 flex-col items-center justify-center gap-1 rounded-[10px] border border-hairline-strong bg-surface px-3 text-[11.5px] font-medium text-ink-700 transition-colors hover:bg-sunken hover:text-ink-900 disabled:opacity-45 cursor-pointer"
+            >
+              <Camera className="h-4 w-4 text-ink-500" />
+              <span>Take photo</span>
+            </button>
+          )}
+>>>>>>> 13d68a6c9f0d689c4f18152346c12db8040f7910
         </div>
 
         {(staged.length > 0 || isUploading) && (

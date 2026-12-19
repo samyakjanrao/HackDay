@@ -134,18 +134,29 @@ def extract_citations_from_text(text: str) -> List[str]:
     return citations
 
 
-def extract_image_facts(image_bytes: bytes, mime_type: str, file_name: str) -> str:
-    """Send an evidence image to Gemini for strict factual transcription and description."""
+def extract_image_facts(
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    file_name: str = "photo.jpg",
+) -> str:
+    """Extract verbatim OCR text and strictly factual visual description via Gemini Vision."""
     prompt = (
-        f"You are a forensic evidence intake assistant analyzing the image '{file_name}'.\n"
-        "Follow these strict rules:\n"
-        "1. Transcribe ALL visible text, timestamps, dates, names, labels, badge IDs, "
-        "IP addresses, serial numbers, and file names accurately.\n"
-        "2. Describe only clearly visible physical facts (objects, locations, screen contents, "
-        "lighting, timestamps).\n"
-        "3. Do NOT speculate, guess identities, infer motives, or assume anything not directly visible.\n"
-        "4. If any text is blurry or unreadable, mark it explicitly as [unreadable].\n"
-        "Return plain, structured text suitable for forensic indexing."
+        f"You are a forensic evidence intake specialist analyzing the image '{file_name}'.\n"
+        "Respond with plain text formatted in EXACTLY these two labeled sections:\n\n"
+        "VERBATIM VISIBLE TEXT (OCR):\n"
+        "- Transcribe every readable character, word, number, date, timestamp, ID, receipt "
+        "line, handwritten note, badge label, header, serial number, IP address, or screen text "
+        "EXACTLY as shown, preserving line breaks.\n"
+        "- Mark unclear or unreadable portions as [illegible].\n"
+        "- NEVER fabricate, autocomplete, or guess missing text.\n"
+        "- If the image contains no readable text (or is blank/dark), write: "
+        "[No readable text visible]\n\n"
+        "FACTUAL VISUAL DESCRIPTION:\n"
+        "- Provide a concise, strictly observable description of the document/object type, "
+        "visible people or objects, stamps, labels, layout, colors, timestamps, lighting, and "
+        "notable physical details.\n"
+        "- Zero speculation, motive inference, or identity guessing.\n"
+        "- If the image is blank or very dark, state that factually."
     )
 
     response = _generate_with_fallback(
@@ -154,7 +165,14 @@ def extract_image_facts(image_bytes: bytes, mime_type: str, file_name: str) -> s
             types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
         ]
     )
-    return (response.text or "").strip()
+    text = (response.text or "").strip()
+    if not text:
+        return (
+            "VERBATIM VISIBLE TEXT (OCR):\n[No readable text visible]\n\n"
+            f"FACTUAL VISUAL DESCRIPTION:\nImage '{file_name}' appears blank, dark, or "
+            "contains no clearly visible details."
+        )
+    return text
 
 
 def _format_chunks_for_prompt(chunks: List[Dict]) -> str:

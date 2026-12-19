@@ -10,3 +10,4 @@ requests>=2.31.0
 fpdf2
 elevenlabs
 tokenizers<1.0.0
+Pillow>=10.0.0

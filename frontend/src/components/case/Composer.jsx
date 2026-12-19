@@ -10,6 +10,7 @@ import {
   X,
   Keyboard,
   AudioLines,
+  Camera,
 } from 'lucide-react';
 import clsx from 'clsx';
 import Tooltip from '../ui/Tooltip.jsx';
@@ -54,6 +55,7 @@ export default function Composer({
   totalCount,
   isInFlight,
   onOpenEvidence,
+  onOpenCamera,
   onNotify,
   inputRef,
 }) {
@@ -621,6 +623,20 @@ export default function Composer({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {onOpenCamera && (
+                  <Tooltip content="Take photo & upload">
+                    <button
+                      type="button"
+                      onClick={onOpenCamera}
+                      disabled={isRecording || isTranscribing}
+                      aria-label="Take photo and upload"
+                      className="flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-500 transition-colors hover:bg-ink-900/5 hover:text-ink-900 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Camera className="h-4 w-4" />
+                    </button>
+                  </Tooltip>
+                )}
+
                 {mode === 'speaking' ? (
                   <button
                     type="button"

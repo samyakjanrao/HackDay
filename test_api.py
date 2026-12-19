@@ -7,11 +7,13 @@ Then execute in a second terminal:
     python test_api.py
 """
 
+import io
 import json
 import sys
 from pathlib import Path
 
 import requests
+from PIL import Image
 
 BASE_URL = "http://127.0.0.1:8000"
 SAMPLE_DIR = Path(__file__).parent / "sample_case"
@@ -145,6 +147,57 @@ def test_cross_chat_isolation() -> None:
     print("PASS: case_2 is strictly isolated from case_1.")
 
 
+def test_camera_photo_upload_and_delete() -> None:
+    print_header("5. Camera JPEG Upload, Active-Evidence Filter & Delete")
+    chat_id = "camera_test_case"
+    fresh_chat = "fresh_empty_case_check"
+    photo_name = "photo_evidence_20261219_213000.jpg"
+
+    # Fresh chat must return {"files": []} with HTTP 200
+    fresh_ev = requests.get(f"{BASE_URL}/chats/{fresh_chat}/evidence", timeout=10)
+    assert fresh_ev.status_code == 200, f"Expected 200, got {fresh_ev.status_code}"
+    assert fresh_ev.json() == {"files": []}, f"Unexpected fresh evidence: {fresh_ev.json()}"
+
+    # Create a small in-memory JPEG photo with Pillow
+    buf = io.BytesIO()
+    img = Image.new("RGB", (640, 480), color=(240, 240, 245))
+    img.save(buf, format="JPEG", quality=85)
+    buf.seek(0)
+
+    up_resp = requests.post(
+        f"{BASE_URL}/chats/{chat_id}/upload",
+        files=[("files", (photo_name, buf, "image/jpeg"))],
+        data={"summary_focus": "Inspect photographed evidence"},
+        timeout=120,
+    )
+    assert up_resp.status_code == 200, f"Photo upload failed ({up_resp.status_code}): {up_resp.text}"
+    up_data = up_resp.json()
+    assert up_data["files_indexed"][0]["type"] == "image", up_data
+    assert up_data["files_indexed"][0]["name"] == photo_name, up_data
+    photo_eid = up_data["files_indexed"][0]["evidence_id"]
+
+    # Confirm GET /evidence returns type="image"
+    ev_resp = requests.get(f"{BASE_URL}/chats/{chat_id}/evidence", timeout=10)
+    assert ev_resp.status_code == 200
+    assert ev_resp.json()["files"][0]["type"] == "image"
+
+    # Confirm excluding the photo from active_evidence_ids forces abstention
+    ask_excluded = requests.post(
+        f"{BASE_URL}/chats/{chat_id}/ask",
+        json={"question": "What does the photo show?", "active_evidence_ids": ["nonexistent_e99"]},
+        timeout=60,
+    )
+    assert ask_excluded.status_code == 200
+    assert ask_excluded.json()["abstained"] is True, ask_excluded.json()
+
+    # Delete the test chat cleanly and verify {"deleted": true, "chat_id": chat_id}
+    del_resp = requests.delete(f"{BASE_URL}/chats/{chat_id}", timeout=10)
+    assert del_resp.status_code == 200, del_resp.text
+    del_data = del_resp.json()
+    assert del_data.get("deleted") is True and del_data.get("chat_id") == chat_id, del_data
+    print(f"PASS: Uploaded {photo_name} ({photo_eid}), verified isolation/filter, deleted cleanly.")
+
+
 def main() -> None:
     try:
         check_health()
@@ -152,6 +205,7 @@ def main() -> None:
         test_answerable_question()
         test_unanswerable_trap_question()
         test_cross_chat_isolation()
+        test_camera_photo_upload_and_delete()
         print("\nALL TESTS PASSED SUCCESSFULLY.")
     except AssertionError as exc:
         print(f"\nTEST FAILED: {exc}", file=sys.stderr)
