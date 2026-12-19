@@ -2,8 +2,10 @@ import { AlertCircle, RotateCcw, Pin } from 'lucide-react';
 import ThinkingState from './ThinkingState.jsx';
 import AnswerBlock from './AnswerBlock.jsx';
 import AbstentionBlock from './AbstentionBlock.jsx';
+import CrossCaseReferenceCard from './CrossCaseReferenceCard.jsx';
 import Button from '../ui/Button.jsx';
 import { formatClockTime } from '../../lib/format.js';
+import { splitSourceId } from '../../lib/citations.js';
 
 export default function Conversation({
   messages = [],
@@ -12,6 +14,12 @@ export default function Conversation({
   totalFileCount,
   pinnedOnly = false,
   onShowAllTurns,
+  targetCaseNumber,
+  referenceLabel,
+  onReferenceToPrimary,
+  sourceCase,
+  onRemoveCrossRef,
+  onOpenSourceCase,
   activeSource,
   onCitationClick,
   onViewExcerpts,
@@ -21,10 +29,30 @@ export default function Conversation({
   onRetry,
 }) {
   const visibleMessages = pinnedOnly
-    ? messages.filter((m) => m.status === 'done' && !m.abstained && m.pinned)
+    ? messages.filter(
+        (m) => m.kind !== 'cross_case_reference' && m.status === 'done' && !m.abstained && m.pinned,
+      )
     : messages;
 
   if (!messages.length) return null;
+
+  const sourceFilesByName = new Map((sourceCase?.files || []).map((f) => [f.name, f]));
+
+  const handleRefAnswer = (msg, orderedSources) => {
+    if (!onReferenceToPrimary || !sourceCase) return;
+    const firstSource = orderedSources?.[0]?.source || msg.citations?.[0] || '';
+    const { filename } = splitSourceId(firstSource);
+    const fileMeta = filename ? sourceFilesByName.get(filename) : null;
+    onReferenceToPrimary({
+      sourceCaseId: sourceCase.id,
+      sourceCaseNumber: sourceCase.caseNumber,
+      sourceCaseName: sourceCase.caseName,
+      exhibitName: filename || 'Verified answer',
+      locator: firstSource || formatClockTime(msg.askedAt) || 'Verified Q&A',
+      fileHash: fileMeta?.sha256 || null,
+      quote: msg.answer,
+    });
+  };
 
   return (
     <div className="mt-8 space-y-12">
@@ -52,6 +80,18 @@ export default function Conversation({
       )}
 
       {visibleMessages.map((msg, idx) => {
+        if (msg.kind === 'cross_case_reference') {
+          return (
+            <CrossCaseReferenceCard
+              key={msg.id}
+              entry={msg}
+              targetCaseNumber={targetCaseNumber}
+              onRemove={onRemoveCrossRef}
+              onOpenSourceCase={onOpenSourceCase}
+            />
+          );
+        }
+
         const isLatest = idx === visibleMessages.length - 1;
         const searchedCount = msg.scopeIds?.length ?? 0;
         const timeStr = formatClockTime(msg.askedAt);
@@ -124,6 +164,8 @@ export default function Conversation({
                 onCitationClick={onCitationClick}
                 onViewExcerpts={onViewExcerpts}
                 onTogglePin={onTogglePin}
+                referenceLabel={referenceLabel}
+                onReference={onReferenceToPrimary ? handleRefAnswer : undefined}
               />
             )}
           </article>

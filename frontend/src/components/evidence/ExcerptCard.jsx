@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   CornerDownLeft,
+  ArrowUpLeft,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { splitSourceId } from '../../lib/citations.js';
@@ -37,6 +38,8 @@ export default function ExcerptCard({
   isFocused = false,
   flashKey = 0,
   onAskAboutSource,
+  referenceLabel,
+  onReference,
   cardRef,
 }) {
   const [copied, setCopied] = useState(false);
@@ -74,6 +77,10 @@ export default function ExcerptCard({
     <article
       ref={cardRef}
       key={isFocused ? `${source}-${flashKey}` : source}
+      data-source={source}
+      data-exhibit={filename}
+      data-locator={source}
+      data-hash={fileMeta?.sha256 || undefined}
       className={clsx(
         'rounded-[12px] border p-4 transition-colors duration-150 bg-surface',
         isFocused ? 'border-accent/40 animate-excerpt-flash' : 'border-hairline',
@@ -107,20 +114,33 @@ export default function ExcerptCard({
         </div>
 
         {hasText && (
-          <button
-            type="button"
-            onClick={handleCopy}
-            aria-label={`Copy excerpt ${source}`}
-            title="Copy excerpt"
-            className={clsx(
-              'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border transition-colors cursor-pointer',
-              copied
-                ? 'border-verified/30 bg-verified-soft text-verified'
-                : 'border-transparent text-ink-500 hover:bg-sunken hover:text-ink-900',
+          <div className="flex shrink-0 items-center gap-1">
+            {onReference && referenceLabel && (
+              <button
+                type="button"
+                onClick={onReference}
+                title="Add read-only reference card in primary case"
+                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-amber/25 bg-amber-soft px-2 font-mono text-[10.5px] font-medium text-amber transition-colors hover:bg-[#F9ECCE] cursor-pointer"
+              >
+                <ArrowUpLeft className="h-3 w-3" />
+                <span>{referenceLabel}</span>
+              </button>
             )}
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              aria-label={`Copy excerpt ${source}`}
+              title="Copy excerpt"
+              className={clsx(
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border transition-colors cursor-pointer',
+                copied
+                  ? 'border-verified/30 bg-verified-soft text-verified'
+                  : 'border-transparent text-ink-500 hover:bg-sunken hover:text-ink-900',
+              )}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            </button>
+          </div>
         )}
       </div>
 

@@ -1,5 +1,16 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Plus, X, Search, Trash2, AlertCircle } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import {
+  Plus,
+  X,
+  Search,
+  Trash2,
+  AlertCircle,
+  MoreVertical,
+  Pin,
+  Pencil,
+  Columns2,
+} from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
 import {
@@ -35,9 +46,13 @@ const STATUS_FILTERS = [
 export default function CaseRail({
   cases,
   activeCaseId,
+  splitCaseId,
   onSelectCase,
   onOpenNewCase,
   onRenameCase,
+  onTogglePinCase,
+  onOpenSplit,
+  onCloseSplit,
   onRequestDeleteCase,
   onOpenCommandPalette,
   onCloseMobile,
@@ -47,7 +62,9 @@ export default function CaseRail({
   const [renameError, setRenameError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [menuState, setMenuState] = useState(null); // { caseId, top, left, openUp }
   const inputRef = useRef(null);
+  const menuRef = useRef(null);
 
   useEffect(() => {
     if (editingId && inputRef.current) {
@@ -56,7 +73,35 @@ export default function CaseRail({
     }
   }, [editingId]);
 
+  useEffect(() => {
+    if (!menuState) return undefined;
+    const handleClickOutside = (e) => {
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      if (e.target.closest?.('[data-case-menu-trigger="true"]')) return;
+      setMenuState(null);
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMenuState(null);
+      }
+    };
+    const handleScrollOrResize = () => setMenuState(null);
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [menuState]);
+
   const startRename = (c) => {
+    setMenuState(null);
     setEditingId(c.id);
     setDraftName(c.caseName || c.title);
     setRenameError(null);
@@ -91,25 +136,57 @@ export default function CaseRail({
     setRenameError(null);
   };
 
+  const toggleMenu = (e, caseId) => {
+    e.stopPropagation();
+    if (menuState?.caseId === caseId) {
+      setMenuState(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 196;
+    const estimatedHeight = 205;
+    const openUp = window.innerHeight - rect.bottom < estimatedHeight + 16;
+    const clampedLeft = Math.max(
+      8,
+      Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth),
+    );
+    setMenuState({
+      caseId,
+      left: clampedLeft,
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      openUp,
+    });
+  };
+
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
-    return cases.filter((c) => {
-      if (statusFilter === 'under_investigation' && c.status !== 'under_investigation') {
-        return false;
-      }
-      if (statusFilter === 'pending' && c.status !== 'pending') {
-        return false;
-      }
-      if (statusFilter === 'done' && c.status !== 'completed' && c.status !== 'closed') {
-        return false;
-      }
-      if (!q) return true;
-      const num = String(c.caseNumber || '').toLowerCase();
-      const name = String(c.caseName || '').toLowerCase();
-      const title = String(c.title || '').toLowerCase();
-      return num.includes(q) || name.includes(q) || title.includes(q);
-    });
+    return cases
+      .filter((c) => {
+        if (statusFilter === 'under_investigation' && c.status !== 'under_investigation') {
+          return false;
+        }
+        if (statusFilter === 'pending' && c.status !== 'pending') {
+          return false;
+        }
+        if (statusFilter === 'done' && c.status !== 'completed' && c.status !== 'closed') {
+          return false;
+        }
+        if (!q) return true;
+        const num = String(c.caseNumber || '').toLowerCase();
+        const name = String(c.caseName || '').toLowerCase();
+        const title = String(c.title || '').toLowerCase();
+        return num.includes(q) || name.includes(q) || title.includes(q);
+      })
+      .sort((a, b) => {
+        const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+        if (pinDiff !== 0) return pinDiff;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
   }, [cases, searchQuery, statusFilter]);
+
+  const activeMenuCase = menuState
+    ? cases.find((c) => c.id === menuState.caseId) || null
+    : null;
 
   return (
     <nav
@@ -234,9 +311,13 @@ export default function CaseRail({
           <ul className="space-y-0.5">
             {filteredCases.map((c) => {
               const isActive = c.id === activeCaseId;
+              const isSplitRef = c.id === splitCaseId;
+              const isMenuOpen = menuState?.caseId === c.id;
               const isEditing = editingId === c.id;
               const fileCount = c.files?.length || 0;
-              const questionCount = c.messages?.length || 0;
+              const questionCount = (c.messages || []).filter(
+                (m) => m.kind !== 'cross_case_reference',
+              ).length;
               const statusMeta = getCaseStatusMeta(c.status);
               const meta = `${fileCount} ${fileCount === 1 ? 'file' : 'files'} · ${questionCount} ${questionCount === 1 ? 'question' : 'questions'} · ${formatRelativeTime(c.updatedAt)}`;
 
@@ -290,7 +371,9 @@ export default function CaseRail({
                         'relative rounded-[10px] border transition-colors duration-150',
                         isActive
                           ? 'border-hairline bg-surface'
-                          : 'border-transparent hover:bg-ink-900/5',
+                          : isSplitRef
+                            ? 'border-amber-border bg-amber-soft/50'
+                            : 'border-transparent hover:bg-ink-900/5',
                       )}
                     >
                       <button
@@ -303,32 +386,57 @@ export default function CaseRail({
                         title="Double-click to rename case name"
                         className="w-full rounded-[10px] px-3 py-2.5 text-left cursor-pointer"
                       >
-                        <div className="truncate pr-6 text-[13.5px] font-medium leading-[19px] text-ink-900">
-                          {c.title}
+                        <div className="flex items-center gap-1.5 pr-6">
+                          {c.isPinned && (
+                            <Pin
+                              aria-label="Pinned case"
+                              className="h-3 w-3 shrink-0 text-accent"
+                            />
+                          )}
+                          <span className="truncate text-[13.5px] font-medium leading-[19px] text-ink-900">
+                            {c.title}
+                          </span>
                         </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-[15px] text-ink-500">
-                          <span
-                            aria-hidden="true"
-                            className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', statusMeta.dotClass)}
-                          />
-                          <span className="truncate">{statusMeta.label}</span>
+
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-[15px] text-ink-500">
+                            <span
+                              aria-hidden="true"
+                              className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', statusMeta.dotClass)}
+                            />
+                            <span className="truncate">{statusMeta.label}</span>
+                          </span>
+                          {isSplitRef && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber/20 bg-amber-soft px-1.5 py-px font-mono text-[9.5px] font-medium text-amber">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 rounded-full bg-amber"
+                              />
+                              Split
+                            </span>
+                          )}
                         </div>
+
                         <div className="mt-0.5 whitespace-nowrap text-[11px] leading-[15px] text-ink-500 tabular-nums">
                           {meta}
                         </div>
                       </button>
 
+                      {/* Three-dots Case Actions Trigger */}
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRequestDeleteCase(c);
-                        }}
-                        aria-label="Delete case"
-                        title="Delete case"
-                        className="absolute right-2 top-2.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-400 opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus:opacity-100 group-hover:opacity-100 cursor-pointer"
+                        data-case-menu-trigger="true"
+                        onClick={(e) => toggleMenu(e, c.id)}
+                        aria-label={`Actions for ${c.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={isMenuOpen}
+                        title="Case actions"
+                        className={clsx(
+                          'absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-500 transition-opacity hover:bg-ink-900/5 hover:text-ink-900 focus-visible:opacity-100 cursor-pointer',
+                          isMenuOpen ? 'opacity-100 bg-ink-900/5 text-ink-900' : 'opacity-0 group-hover:opacity-100',
+                        )}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <MoreVertical className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   )}
@@ -355,6 +463,103 @@ export default function CaseRail({
           </kbd>
         </button>
       </div>
+
+      {/* Portal Popover Menu (never clipped by rail overflow, flips upward near bottom) */}
+      {menuState &&
+        activeMenuCase &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={`Actions for ${activeMenuCase.title}`}
+            style={{
+              position: 'fixed',
+              left: menuState.left,
+              top: menuState.top,
+              transform: menuState.openUp ? 'translateY(-100%)' : 'translateY(0)',
+              boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
+            }}
+            className="z-50 w-48 rounded-xl border border-hairline bg-surface py-1.5"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onTogglePinCase(activeMenuCase.id);
+                setMenuState(null);
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] font-medium text-ink-900 transition-colors hover:bg-sunken cursor-pointer"
+            >
+              <Pin className="h-3.5 w-3.5 text-ink-500" />
+              <span>{activeMenuCase.isPinned ? 'Unpin' : 'Pin'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => startRename(activeMenuCase)}
+              className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] font-medium text-ink-900 transition-colors hover:bg-sunken cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 text-ink-500" />
+              <span>Rename</span>
+            </button>
+
+            {(() => {
+              const isPrimary = activeMenuCase.id === activeCaseId;
+              const isOpenSplit = activeMenuCase.id === splitCaseId;
+              const cannotSplit = isPrimary || cases.length < 2;
+
+              return (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={cannotSplit && !isOpenSplit}
+                  onClick={() => {
+                    if (isOpenSplit) {
+                      onCloseSplit();
+                    } else if (!cannotSplit) {
+                      onOpenSplit(activeMenuCase.id);
+                    }
+                    setMenuState(null);
+                    onCloseMobile?.();
+                  }}
+                  className="flex w-full items-start gap-2.5 px-3 py-1.5 text-left text-[13px] font-medium text-ink-900 transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent cursor-pointer"
+                >
+                  <Columns2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-500" />
+                  <span className="flex flex-col leading-tight">
+                    <span>{isOpenSplit ? 'Close split view' : 'Open in split view'}</span>
+                    {isPrimary && (
+                      <span className="mt-0.5 text-[11px] font-normal text-ink-400">
+                        Active primary case
+                      </span>
+                    )}
+                    {!isPrimary && cases.length < 2 && (
+                      <span className="mt-0.5 text-[11px] font-normal text-ink-400">
+                        Need another case
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })()}
+
+            <div className="my-1 border-t border-hairline" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuState(null);
+                onRequestDeleteCase(activeMenuCase);
+              }}
+              className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] font-medium text-danger transition-colors hover:bg-danger-soft cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete</span>
+            </button>
+          </div>,
+          document.body,
+        )}
     </nav>
   );
 }

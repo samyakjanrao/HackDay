@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Check,
   Pin,
+  Columns2,
 } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
@@ -25,8 +26,10 @@ export default function TopBar({
   isExportingPdf,
   scrolled,
   rightOpen,
+  splitOpen,
   onOpenMobileRail,
   onToggleRightPanel,
+  onToggleSplitView,
   onChangeStatus,
   onTogglePinnedOnly,
   onExportPdf,
@@ -177,6 +180,23 @@ export default function TopBar({
               <span className="tabular-nums">Pinned ({pinnedCount})</span>
             </button>
           )}
+
+          <Tooltip content={splitOpen ? 'Close split view' : 'Open split view'} side="bottom">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onToggleSplitView}
+              aria-pressed={splitOpen}
+              aria-label="Toggle split view"
+              className={clsx(
+                'hidden md:inline-flex',
+                splitOpen && 'bg-accent-soft text-accent',
+              )}
+            >
+              <Columns2 className={clsx('h-3.5 w-3.5', splitOpen ? 'text-accent' : 'text-ink-500')} />
+              <span>Split view</span>
+            </Button>
+          </Tooltip>
 
           <Tooltip content={pdfTooltip} side="bottom">
             <span className="inline-flex">
