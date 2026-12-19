@@ -20,9 +20,12 @@ import DeleteCaseModal from './components/case/DeleteCaseModal.jsx';
 import CameraUploadModal from './components/case/CameraUploadModal.jsx';
 import PrintBrief from './components/case/PrintBrief.jsx';
 import CommandPalette from './components/ui/CommandPalette.jsx';
+import AuthScreen from './components/auth/AuthScreen.jsx';
+import { BrandMark } from './components/ui/BrandMark.jsx';
 import Toast from './components/ui/Toast.jsx';
 import Button from './components/ui/Button.jsx';
-import { useCaseStore } from './state/CaseStore.jsx';
+import { useAuth } from './state/AuthContext.jsx';
+import { CaseStoreProvider, useCaseStore } from './state/CaseStore.jsx';
 import {
   askQuestion,
   deleteCase,
@@ -36,7 +39,9 @@ import { sampleQuestions } from './services/mockData.js';
 import { splitSourceId } from './lib/citations.js';
 import { buildCaseTimeline } from './lib/timeline.js';
 
-const HIGHLIGHT_STORAGE_KEY = 'fq:highlightEntities';
+function getHighlightStorageKey(userId) {
+  return userId ? `fq:highlightEntities:${userId}` : null;
+}
 
 let idCounter = 0;
 
@@ -48,9 +53,11 @@ function createId(prefix) {
   return `${prefix}_${Date.now()}_${idCounter}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function readInitialHighlightPref() {
+function readInitialHighlightPref(userId) {
+  const key = getHighlightStorageKey(userId);
+  if (!key) return true;
   try {
-    const raw = window.localStorage.getItem(HIGHLIGHT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (raw === 'false') return false;
   } catch {
     // Ignore storage access errors
@@ -59,9 +66,36 @@ function readInitialHighlightPref() {
 }
 
 export default function App() {
+  const { session, user, authLoading, signOut } = useAuth();
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 text-ink-900">
+        <BrandMark size={28} />
+        <p className="mt-3 text-[13px] font-medium text-ink-500">
+          Verifying session…
+        </p>
+      </div>
+    );
+  }
+
+  if (!session || !user?.id) {
+    return <AuthScreen />;
+  }
+
+  return (
+    <CaseStoreProvider key={user.id} userId={user.id}>
+      <AuthenticatedWorkspace user={user} onSignOut={signOut} />
+    </CaseStoreProvider>
+  );
+}
+
+function AuthenticatedWorkspace({ user, onSignOut }) {
   const { state, dispatch } = useCaseStore();
   const [isMockMode] = useState(() => getMockMode());
-  const [highlightEntities, setHighlightEntities] = useState(readInitialHighlightPref);
+  const [highlightEntities, setHighlightEntities] = useState(() =>
+    readInitialHighlightPref(user.id),
+  );
 
   const [rightOpen, setRightOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -180,18 +214,21 @@ export default function App() {
     }
   }, []);
 
-  // Persist entity highlighting preference
+  // Persist entity highlighting preference per authenticated user
   const handleToggleHighlightEntities = useCallback(() => {
     setHighlightEntities((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem(HIGHLIGHT_STORAGE_KEY, next ? 'true' : 'false');
-      } catch {
-        // Ignore storage errors
+      const key = getHighlightStorageKey(user.id);
+      if (key) {
+        try {
+          window.localStorage.setItem(key, next ? 'true' : 'false');
+        } catch {
+          // Ignore storage errors
+        }
       }
       return next;
     });
-  }, []);
+  }, [user.id]);
 
   // Global keyboard shortcuts: Ctrl/Cmd+K for Command Palette, "/" focuses composer
   useEffect(() => {
@@ -896,6 +933,8 @@ export default function App() {
             }
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             onCloseMobile={() => setRailOpenMobile(false)}
+            user={user}
+            onSignOut={onSignOut}
           />
         }
         topBar={
@@ -1306,6 +1345,7 @@ export default function App() {
             })
           }
           onJumpToQuestion={handleJumpToQuestion}
+          onSignOut={onSignOut}
         />
 
         <Toast toasts={toasts} onDismiss={dismissToast} />

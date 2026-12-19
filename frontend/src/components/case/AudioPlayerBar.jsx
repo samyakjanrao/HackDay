@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, Square, Loader2, Volume2, AlertCircle, Check } from 'lucide-react';
 import clsx from 'clsx';
+import { useAuth } from '../../state/AuthContext.jsx';
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
-const SPEED_STORAGE_KEY = 'fq:audioSpeed';
 const SPEED_SYNC_EVENT = 'fq:audio-speed-change';
 
-function readStoredSpeed() {
+function getSpeedStorageKey(userId) {
+  return userId ? `fq:audioSpeed:${userId}` : null;
+}
+
+function readStoredSpeed(userId) {
+  const key = getSpeedStorageKey(userId);
+  if (!key) return 1;
   try {
-    const raw = window.localStorage.getItem(SPEED_STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     const parsed = Number(raw);
     if (SPEED_OPTIONS.includes(parsed)) return parsed;
   } catch {
@@ -17,11 +23,14 @@ function readStoredSpeed() {
   return 1;
 }
 
-function writeStoredSpeed(nextSpeed) {
-  try {
-    window.localStorage.setItem(SPEED_STORAGE_KEY, String(nextSpeed));
-  } catch {
-    // Ignore storage errors
+function writeStoredSpeed(userId, nextSpeed) {
+  const key = getSpeedStorageKey(userId);
+  if (key) {
+    try {
+      window.localStorage.setItem(key, String(nextSpeed));
+    } catch {
+      // Ignore storage errors
+    }
   }
   window.dispatchEvent(new CustomEvent(SPEED_SYNC_EVENT, { detail: nextSpeed }));
 }
@@ -51,6 +60,10 @@ export default function AudioPlayerBar({
   onRetry,
   className,
 }) {
+  const { user } = useAuth();
+  const userId = user?.id || null;
+  const speedStorageKey = getSpeedStorageKey(userId);
+
   const audioRef = useRef(null);
   const speedMenuRef = useRef(null);
   const autoPlayedUrlRef = useRef(null);
@@ -58,7 +71,7 @@ export default function AudioPlayerBar({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [speed, setSpeed] = useState(readStoredSpeed);
+  const [speed, setSpeed] = useState(() => readStoredSpeed(userId));
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
 
   const url = audioState?.url || null;
@@ -71,7 +84,7 @@ export default function AudioPlayerBar({
       if (SPEED_OPTIONS.includes(e.detail)) setSpeed(e.detail);
     };
     const onStorageSync = (e) => {
-      if (e.key === SPEED_STORAGE_KEY) {
+      if (speedStorageKey && e.key === speedStorageKey) {
         const parsed = Number(e.newValue);
         if (SPEED_OPTIONS.includes(parsed)) setSpeed(parsed);
       }
@@ -82,7 +95,7 @@ export default function AudioPlayerBar({
       window.removeEventListener(SPEED_SYNC_EVENT, onCustomSync);
       window.removeEventListener('storage', onStorageSync);
     };
-  }, []);
+  }, [speedStorageKey]);
 
   // Close speed menu on outside click or Escape
   useEffect(() => {
@@ -215,7 +228,7 @@ export default function AudioPlayerBar({
 
   const handleSelectSpeed = (nextSpeed) => {
     setSpeed(nextSpeed);
-    writeStoredSpeed(nextSpeed);
+    writeStoredSpeed(userId, nextSpeed);
     applyPlaybackSpeed(audioRef.current, nextSpeed);
     setSpeedMenuOpen(false);
   };

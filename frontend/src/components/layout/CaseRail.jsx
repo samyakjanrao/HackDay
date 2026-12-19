@@ -10,31 +10,16 @@ import {
   Pin,
   Pencil,
   Columns2,
+  LogOut,
 } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
+import { BrandLogo } from '../ui/BrandMark.jsx';
 import {
   formatRelativeTime,
   getCaseStatusMeta,
   normalizeCaseName,
 } from '../../lib/format.js';
-
-function BrandMark() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 20 20"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <rect width="20" height="20" rx="5" fill="#14171F" />
-      <circle cx="9" cy="9" r="3.75" stroke="#FBFAF8" strokeWidth="1.6" />
-      <path d="M11.9 11.9L14.8 14.8" stroke="#FBFAF8" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'All' },
@@ -56,6 +41,8 @@ export default function CaseRail({
   onRequestDeleteCase,
   onOpenCommandPalette,
   onCloseMobile,
+  user,
+  onSignOut,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [draftName, setDraftName] = useState('');
@@ -196,17 +183,7 @@ export default function CaseRail({
       {/* Wordmark, New Case, Search & Filters */}
       <div className="shrink-0 px-4 pt-4 pb-3">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <BrandMark />
-              <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">
-                ForensicQuery
-              </span>
-            </div>
-            <p className="mt-1 text-[12px] leading-[16px] text-ink-500">
-              Ask questions across evidence
-            </p>
-          </div>
+          <BrandLogo markSize={20} showTagline />
           <button
             type="button"
             onClick={onCloseMobile}
@@ -447,21 +424,60 @@ export default function CaseRail({
         )}
       </div>
 
-      {/* Footer: Command Palette trigger */}
-      <div className="shrink-0 border-t border-hairline px-3.5 py-3">
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          className="flex w-full items-center justify-between rounded-[8px] border border-hairline bg-surface px-2.5 py-1.5 text-[12px] text-ink-500 transition-colors hover:border-hairline-strong hover:text-ink-900 cursor-pointer"
-        >
-          <span className="flex items-center gap-1.5">
-            <Search className="h-3 w-3 text-ink-400" />
-            <span>Commands</span>
-          </span>
-          <kbd className="rounded-[4px] border border-hairline bg-sunken px-1 py-px font-mono text-[10px] text-ink-500">
-            Ctrl K
-          </kbd>
-        </button>
+      {/* Footer: Command Palette trigger + Authenticated user badge */}
+      <div className="shrink-0 border-t border-hairline bg-rail">
+        <div className="px-3 py-2.5">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="flex w-full items-center justify-between rounded-[8px] border border-hairline bg-surface px-2.5 py-1.5 text-[12px] text-ink-500 transition-colors hover:border-hairline-strong hover:text-ink-900 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <Search className="h-3 w-3 text-ink-400" />
+              <span>Commands</span>
+            </span>
+            <kbd className="rounded-[4px] border border-hairline bg-sunken px-1 py-px font-mono text-[10px] text-ink-500">
+              Ctrl K
+            </kbd>
+          </button>
+        </div>
+
+        {user && (
+          <div className="flex items-center gap-2.5 border-t border-hairline p-3">
+            <div
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent"
+            >
+              {(user.email || '?').slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p
+                title={user.email}
+                className="truncate text-xs font-medium text-ink-900"
+              >
+                {user.email || 'Investigator'}
+              </p>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-verified"
+                />
+                <span className="text-[10.5px] leading-none text-ink-500">
+                  Authenticated
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-ink-500 transition-colors hover:bg-danger-soft hover:text-danger cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Portal Popover Menu (never clipped by rail overflow, flips upward near bottom) */}
