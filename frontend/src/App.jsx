@@ -1,0 +1,958 @@
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Plus, FolderOpen } from 'lucide-react';
+import AppShell from './components/layout/AppShell.jsx';
+import CaseRail from './components/layout/CaseRail.jsx';
+import TopBar from './components/layout/TopBar.jsx';
+import RightPanel from './components/layout/RightPanel.jsx';
+import EvidenceList from './components/evidence/EvidenceList.jsx';
+import TimelineView from './components/evidence/TimelineView.jsx';
+import Inspector from './components/evidence/Inspector.jsx';
+import UploadHero from './components/case/UploadHero.jsx';
+import CaseBrief from './components/case/CaseBrief.jsx';
+import SampleQuestions from './components/case/SampleQuestions.jsx';
+import Conversation from './components/case/Conversation.jsx';
+import Composer from './components/case/Composer.jsx';
+import NewCaseModal from './components/case/NewCaseModal.jsx';
+import DeleteCaseModal from './components/case/DeleteCaseModal.jsx';
+import PrintBrief from './components/case/PrintBrief.jsx';
+import CommandPalette from './components/ui/CommandPalette.jsx';
+import Toast from './components/ui/Toast.jsx';
+import Button from './components/ui/Button.jsx';
+import { useCaseStore } from './state/CaseStore.jsx';
+import {
+  askQuestion,
+  deleteCase,
+  downloadForensicReport,
+  getEvidence,
+  getMockMode,
+  synthesizeSpeech,
+  uploadEvidence,
+} from './services/api.js';
+import { sampleQuestions } from './services/mockData.js';
+import { splitSourceId } from './lib/citations.js';
+import { buildCaseTimeline } from './lib/timeline.js';
+
+const HIGHLIGHT_STORAGE_KEY = 'fq:highlightEntities';
+
+function createId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function readInitialHighlightPref() {
+  try {
+    const raw = window.localStorage.getItem(HIGHLIGHT_STORAGE_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage access errors
+  }
+  return true;
+}
+
+export default function App() {
+  const { state, dispatch } = useCaseStore();
+  const [isMockMode] = useState(() => getMockMode());
+  const [highlightEntities, setHighlightEntities] = useState(readInitialHighlightPref);
+
+  const [rightOpen, setRightOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth >= 1280;
+  });
+  const [rightTab, setRightTab] = useState('evidence');
+  const [railOpenMobile, setRailOpenMobile] = useState(false);
+
+  const [newCaseOpen, setNewCaseOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [deleteState, setDeleteState] = useState({
+    target: null,
+    isDeleting: false,
+    error: null,
+  });
+
+  const [pinnedOnlyByCase, setPinnedOnlyByCase] = useState({});
+  const [printMode, setPrintMode] = useState('all');
+  const [exportingPdfByCase, setExportingPdfByCase] = useState({});
+  const [audioByMsg, setAudioByMsg] = useState({});
+
+  const [inspectorByCase, setInspectorByCase] = useState({});
+  const [uploadingByCase, setUploadingByCase] = useState({});
+  const [scrolled, setScrolled] = useState(false);
+  const [toasts, setToasts] = useState([]);
+
+  const scrollContainerRef = useRef(null);
+  const composerInputRef = useRef(null);
+  const flashCounterRef = useRef(1);
+  const liveSyncedRef = useRef(new Set());
+  const toastTimersRef = useRef(new Map());
+  const audioUrlsRef = useRef(new Map());
+  const appMountedRef = useRef(true);
+
+  const activeCase = state.activeCaseId ? state.cases[state.activeCaseId] || null : null;
+  const casesList = useMemo(
+    () => state.order.map((id) => state.cases[id]).filter(Boolean),
+    [state.order, state.cases],
+  );
+
+  const pushToast = useCallback((message, tone = 'info', duration = 3400) => {
+    const id = createId('toast');
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    const timer = setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+      toastTimersRef.current.delete(id);
+    }, duration);
+    toastTimersRef.current.set(id, timer);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  useEffect(() => {
+    appMountedRef.current = true;
+    const timers = toastTimersRef.current;
+    const audioUrls = audioUrlsRef.current;
+    return () => {
+      appMountedRef.current = false;
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      for (const url of audioUrls.values()) {
+        URL.revokeObjectURL(url);
+      }
+      audioUrls.clear();
+    };
+  }, []);
+
+  const triggerSpeak = useCallback(async (messageId, text, { autoPlay = true } = {}) => {
+    const cleanText = (text || '').trim();
+    if (!messageId || !cleanText) return;
+
+    // Revoke any previous audio URL for this message before replacing
+    const prevUrl = audioUrlsRef.current.get(messageId);
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
+      audioUrlsRef.current.delete(messageId);
+    }
+
+    setAudioByMsg((prev) => ({
+      ...prev,
+      [messageId]: { status: 'loading', url: null, error: null, autoPlay, text: cleanText },
+    }));
+
+    try {
+      const objectUrl = await synthesizeSpeech(cleanText);
+      if (!appMountedRef.current) {
+        URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      audioUrlsRef.current.set(messageId, objectUrl);
+      setAudioByMsg((prev) => ({
+        ...prev,
+        [messageId]: { status: 'ready', url: objectUrl, error: null, autoPlay, text: cleanText },
+      }));
+    } catch (err) {
+      if (!appMountedRef.current) return;
+      setAudioByMsg((prev) => ({
+        ...prev,
+        [messageId]: {
+          status: 'error',
+          url: null,
+          error: err?.message || 'Speech synthesis failed.',
+          autoPlay: false,
+          text: cleanText,
+        },
+      }));
+    }
+  }, []);
+
+  // Persist entity highlighting preference
+  const handleToggleHighlightEntities = useCallback(() => {
+    setHighlightEntities((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(HIGHLIGHT_STORAGE_KEY, next ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K for Command Palette, "/" focuses composer
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (newCaseOpen || commandPaletteOpen || deleteState.target) return;
+
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) {
+        return;
+      }
+      if (!composerInputRef.current) return;
+      e.preventDefault();
+      composerInputRef.current.focus();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [newCaseOpen, commandPaletteOpen, deleteState.target]);
+
+  // Restore scroll position when switching cases
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !activeCase) return;
+    const saved = state.scrollPositions[activeCase.id] || 0;
+    container.scrollTop = saved;
+    setScrolled(saved > 4);
+  }, [activeCase?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reset inspector tab cleanly if newly selected case has no selection yet
+  const activeInspectorSelection = activeCase ? inspectorByCase[activeCase.id] || null : null;
+  useEffect(() => {
+    if (!activeInspectorSelection && rightTab === 'inspector') {
+      setRightTab('evidence');
+    }
+  }, [activeCase?.id, activeInspectorSelection, rightTab]);
+
+  // In Live API mode, call getEvidence on selecting a case that is not brand-new (isFresh: false)
+  useEffect(() => {
+    if (isMockMode || !activeCase?.id || activeCase.isFresh) return;
+    const chatId = activeCase.id;
+    const syncKey = `${chatId}:live`;
+    if (liveSyncedRef.current.has(syncKey)) return;
+    liveSyncedRef.current.add(syncKey);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await getEvidence(chatId);
+        if (cancelled) return;
+        dispatch({ type: 'MERGE_REMOTE_FILES', chatId, files: res?.files || [] });
+      } catch (err) {
+        if (cancelled) return;
+        pushToast(err?.message || `Failed to load evidence for ${chatId}`, 'error');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isMockMode, activeCase?.id, activeCase?.isFresh, dispatch, pushToast]);
+
+  const handleSelectCase = useCallback(
+    (chatId) => {
+      if (scrollContainerRef.current && activeCase) {
+        dispatch({
+          type: 'SET_SCROLL',
+          chatId: activeCase.id,
+          top: scrollContainerRef.current.scrollTop,
+        });
+      }
+      dispatch({ type: 'SELECT_CASE', chatId });
+    },
+    [activeCase, dispatch],
+  );
+
+  const handleCreateCase = useCallback(
+    ({ id, caseNumber, caseName, status }) => {
+      if (scrollContainerRef.current && activeCase) {
+        dispatch({
+          type: 'SET_SCROLL',
+          chatId: activeCase.id,
+          top: scrollContainerRef.current.scrollTop,
+        });
+      }
+      dispatch({ type: 'CREATE_CASE', id, caseNumber, caseName, status });
+      setRightTab('evidence');
+      pushToast(`Created Case #${caseNumber} · ${caseName}.`, 'success');
+    },
+    [activeCase, dispatch, pushToast],
+  );
+
+  const finalizeLocalDelete = useCallback(
+    (chatId) => {
+      // Revoke any synthesized audio object URLs belonging to the deleted case
+      const caseMessages = state.cases[chatId]?.messages || [];
+      if (caseMessages.length > 0) {
+        setAudioByMsg((prev) => {
+          const next = { ...prev };
+          for (const msg of caseMessages) {
+            const url = audioUrlsRef.current.get(msg.id);
+            if (url) {
+              URL.revokeObjectURL(url);
+              audioUrlsRef.current.delete(msg.id);
+            }
+            delete next[msg.id];
+          }
+          return next;
+        });
+      }
+      liveSyncedRef.current.delete(`${chatId}:live`);
+      setInspectorByCase((prev) => {
+        const next = { ...prev };
+        delete next[chatId];
+        return next;
+      });
+      setUploadingByCase((prev) => {
+        const next = { ...prev };
+        delete next[chatId];
+        return next;
+      });
+      setPinnedOnlyByCase((prev) => {
+        const next = { ...prev };
+        delete next[chatId];
+        return next;
+      });
+      dispatch({ type: 'DELETE_CASE', chatId });
+      setDeleteState({ target: null, isDeleting: false, error: null });
+      setRightTab('evidence');
+      pushToast('Case deleted.', 'success');
+    },
+    [state.cases, dispatch, pushToast],
+  );
+
+  const handleConfirmDeleteCase = useCallback(async () => {
+    const target = deleteState.target;
+    if (!target) return;
+    setDeleteState((prev) => ({ ...prev, isDeleting: true, error: null }));
+    try {
+      await deleteCase(target.id);
+      finalizeLocalDelete(target.id);
+    } catch (err) {
+      setDeleteState((prev) => ({
+        ...prev,
+        isDeleting: false,
+        error: err?.message || 'Unable to delete case from backend.',
+      }));
+    }
+  }, [deleteState.target, finalizeLocalDelete]);
+
+  const handleUploadFiles = useCallback(
+    async (files, summaryFocus) => {
+      const chatId = activeCase?.id;
+      if (!chatId) return false;
+
+      setUploadingByCase((prev) => ({ ...prev, [chatId]: true }));
+      try {
+        const res = await uploadEvidence(chatId, files, summaryFocus);
+        // Mark synced before flipping isFresh to false so we don't fire a redundant immediate GET
+        liveSyncedRef.current.add(`${chatId}:live`);
+        dispatch({
+          type: 'APPLY_UPLOAD',
+          chatId,
+          payload: res,
+          summaryFocus,
+        });
+        const count = res?.files_indexed?.length || files.length;
+        pushToast(
+          `Indexed ${count} ${count === 1 ? 'file' : 'files'} into ${chatId}.`,
+          'success',
+        );
+        return true;
+      } catch (err) {
+        pushToast(err?.message || 'Upload failed. Staged files were kept.', 'error');
+        return false;
+      } finally {
+        setUploadingByCase((prev) => ({ ...prev, [chatId]: false }));
+      }
+    },
+    [activeCase?.id, dispatch, pushToast],
+  );
+
+  const runAsk = useCallback(
+    async (chatId, question, scopeIds, messageId, { speak = false } = {}) => {
+      try {
+        const payload = await askQuestion(chatId, question, scopeIds);
+        dispatch({
+          type: 'FINISH_ASK',
+          chatId,
+          messageId,
+          payload,
+        });
+        if (speak) {
+          const spokenText = payload?.abstained
+            ? 'The active case files do not contain enough verifiable evidence to answer this question.'
+            : payload?.answer || '';
+          if (spokenText.trim()) {
+            triggerSpeak(messageId, spokenText, { autoPlay: true });
+          }
+        }
+      } catch (err) {
+        dispatch({
+          type: 'FAIL_ASK',
+          chatId,
+          messageId,
+          error: err?.message || 'Unexpected error querying backend.',
+        });
+      }
+    },
+    [dispatch, triggerSpeak],
+  );
+
+  const handleAsk = useCallback(
+    (rawQuestion, options = {}) => {
+      const targetCase = activeCase;
+      const question = (rawQuestion || '').trim();
+      if (!targetCase || !question) return;
+      const isInFlight = targetCase.messages.some((m) => m.status === 'loading');
+      if (isInFlight) return;
+
+      const chatId = targetCase.id;
+      const messageId = createId('msg');
+      const scopeIds = [...targetCase.activeIds];
+
+      dispatch({ type: 'SET_DRAFT', chatId, value: '' });
+      dispatch({ type: 'START_ASK', chatId, messageId, question, scopeIds });
+      // Ensure user sees the new turn even if pinned-only filter was enabled
+      setPinnedOnlyByCase((prev) => (prev[chatId] ? { ...prev, [chatId]: false } : prev));
+
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTo({
+            top: scrollContainerRef.current.scrollHeight,
+            behavior: 'smooth',
+          });
+        }
+      });
+
+      runAsk(chatId, question, scopeIds, messageId, { speak: Boolean(options?.speak) });
+    },
+    [activeCase, dispatch, runAsk],
+  );
+
+  const handleRetry = useCallback(
+    (message) => {
+      if (!activeCase || !message) return;
+      const chatId = activeCase.id;
+      const scopeIds = Array.isArray(message.scopeIds)
+        ? [...message.scopeIds]
+        : [...activeCase.activeIds];
+
+      dispatch({
+        type: 'RETRY_ASK_START',
+        chatId,
+        messageId: message.id,
+        scopeIds,
+      });
+      runAsk(chatId, message.question, scopeIds, message.id);
+    },
+    [activeCase, dispatch, runAsk],
+  );
+
+  const handleExportBrief = useCallback((mode = 'all') => {
+    setPrintMode(mode);
+    setTimeout(() => {
+      window.print();
+    }, 60);
+  }, []);
+
+  const handleExportPdf = useCallback(async () => {
+    if (!activeCase?.id) return;
+    if (isMockMode) {
+      pushToast('Switch to Live API to export a forensic PDF report.', 'info');
+      return;
+    }
+    const chatId = activeCase.id;
+    if (exportingPdfByCase[chatId]) return;
+
+    setExportingPdfByCase((prev) => ({ ...prev, [chatId]: true }));
+    try {
+      const { filename, reportSha256 } = await downloadForensicReport(chatId);
+      const hashNote = reportSha256
+        ? ` · SHA-256: ${reportSha256.slice(0, 12)}…`
+        : '';
+      pushToast(`Downloaded ${filename}${hashNote}`, 'success', 5500);
+    } catch (err) {
+      pushToast(
+        err?.message || 'Backend failed to generate the PDF report.',
+        'error',
+        5500,
+      );
+    } finally {
+      setExportingPdfByCase((prev) => ({ ...prev, [chatId]: false }));
+    }
+  }, [activeCase?.id, isMockMode, exportingPdfByCase, pushToast]);
+
+  const handleJumpToQuestion = useCallback(
+    (messageId) => {
+      if (!activeCase) return;
+      setPinnedOnlyByCase((prev) =>
+        prev[activeCase.id] ? { ...prev, [activeCase.id]: false } : prev,
+      );
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`turn-${messageId}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    },
+    [activeCase],
+  );
+
+  const openInspectorForMessage = useCallback(
+    (focusedSource, message, orderedSources = []) => {
+      if (!activeCase || !message) return;
+      const excerptLookup = new Map(
+        (message.excerpts || []).map((ex) => [ex.source, ex.text]),
+      );
+      const sourceOrder = [];
+      const seen = new Set();
+
+      for (const entry of orderedSources || []) {
+        if (entry?.source && !seen.has(entry.source)) {
+          seen.add(entry.source);
+          sourceOrder.push(entry.source);
+        }
+      }
+      for (const ex of message.excerpts || []) {
+        if (ex?.source && !seen.has(ex.source)) {
+          seen.add(ex.source);
+          sourceOrder.push(ex.source);
+        }
+      }
+      if (focusedSource && !seen.has(focusedSource)) {
+        sourceOrder.unshift(focusedSource);
+      }
+
+      const items = sourceOrder.map((src) => ({
+        source: src,
+        text: excerptLookup.get(src) || '',
+        citedInAnswer: true,
+      }));
+
+      const targetSource = focusedSource || items[0]?.source || null;
+      const flashKey = ++flashCounterRef.current;
+
+      setInspectorByCase((prev) => ({
+        ...prev,
+        [activeCase.id]: {
+          focusedSource: targetSource,
+          flashKey,
+          subtitle: `${items.length} ${items.length === 1 ? 'source' : 'sources'} cited in answer`,
+          items,
+        },
+      }));
+      setRightTab('inspector');
+      setRightOpen(true);
+    },
+    [activeCase],
+  );
+
+  const openInspectorForBrief = useCallback(
+    (focusedSource, numberMap) => {
+      if (!activeCase?.brief) return;
+      const briefExcerpts = activeCase.brief.excerpts || {};
+      const ordered = numberMap ? Array.from(numberMap.keys()) : [];
+      const allSources = Array.from(
+        new Set([...ordered, ...(activeCase.brief.citations || []), focusedSource]),
+      ).filter(Boolean);
+
+      const items = allSources.map((src) => ({
+        source: src,
+        text: briefExcerpts[src]?.text || '',
+        citedInAnswer: false,
+      }));
+
+      const flashKey = ++flashCounterRef.current;
+      setInspectorByCase((prev) => ({
+        ...prev,
+        [activeCase.id]: {
+          focusedSource,
+          flashKey,
+          subtitle: 'Sources referenced in Case Brief',
+          items,
+        },
+      }));
+      setRightTab('inspector');
+      setRightOpen(true);
+    },
+    [activeCase],
+  );
+
+  const openInspectorForAbstention = useCallback(
+    (focusedSource, passages = []) => {
+      if (!activeCase) return;
+      const items = passages.map((ex) => ({
+        source: ex.source,
+        text: ex.text || '',
+        citedInAnswer: false,
+      }));
+      const flashKey = ++flashCounterRef.current;
+
+      setInspectorByCase((prev) => ({
+        ...prev,
+        [activeCase.id]: {
+          focusedSource,
+          flashKey,
+          subtitle: 'Closest passages (not sufficient to answer)',
+          items,
+        },
+      }));
+      setRightTab('inspector');
+      setRightOpen(true);
+    },
+    [activeCase],
+  );
+
+  const handleSelectTimelineEvent = useCallback(
+    (ev) => {
+      if (!activeCase || !ev) return;
+      const flashKey = ++flashCounterRef.current;
+      setInspectorByCase((prev) => ({
+        ...prev,
+        [activeCase.id]: {
+          focusedSource: ev.source,
+          flashKey,
+          subtitle: `Timeline event · ${ev.timestampLabel}`,
+          items: [{ source: ev.source, text: ev.text, citedInAnswer: false }],
+        },
+      }));
+      setRightTab('inspector');
+      setRightOpen(true);
+    },
+    [activeCase],
+  );
+
+  const handleAskAboutSource = useCallback(
+    (source) => {
+      if (!activeCase) return;
+      const { filename, chunk } = splitSourceId(source);
+      const prompt = `What does ${filename}${chunk ? ` (#${chunk})` : ''} say?`;
+      dispatch({ type: 'SET_DRAFT', chatId: activeCase.id, value: prompt });
+      composerInputRef.current?.focus();
+    },
+    [activeCase, dispatch],
+  );
+
+  const timelineEvents = useMemo(() => buildCaseTimeline(activeCase), [activeCase]);
+
+  const files = activeCase?.files || [];
+  const activeIds = activeCase?.activeIds || [];
+  const activeCount = files.filter((f) => activeIds.includes(f.evidence_id)).length;
+  const totalCount = files.length;
+  const messages = activeCase?.messages || [];
+  const pinnedCount = messages.filter(
+    (m) => m.status === 'done' && !m.abstained && m.pinned,
+  ).length;
+  const pinnedOnly = activeCase ? Boolean(pinnedOnlyByCase[activeCase.id]) && pinnedCount > 0 : false;
+  const isInFlight = messages.some((m) => m.status === 'loading');
+  const isUploading = activeCase ? Boolean(uploadingByCase[activeCase.id]) : false;
+  const draft = activeCase ? state.drafts[activeCase.id] || '' : '';
+  const briefCollapsed = activeCase ? Boolean(state.briefCollapsed[activeCase.id]) : false;
+  const chips = activeCase ? sampleQuestions(activeCase.id, files) : [];
+  const hasFiles = totalCount > 0;
+  const hasMessages = messages.length > 0;
+
+  return (
+    <>
+      <AppShell
+        railOpenMobile={railOpenMobile}
+        onCloseRailMobile={() => setRailOpenMobile(false)}
+        rightOpen={Boolean(activeCase) && rightOpen}
+        onCloseRightOverlay={() => setRightOpen(false)}
+        rail={
+          <CaseRail
+            cases={casesList}
+            activeCaseId={activeCase?.id}
+            onSelectCase={handleSelectCase}
+            onOpenNewCase={() => setNewCaseOpen(true)}
+            onRenameCase={(chatId, caseName) =>
+              dispatch({ type: 'RENAME_CASE', chatId, caseName })
+            }
+            onRequestDeleteCase={(target) =>
+              setDeleteState({ target, isDeleting: false, error: null })
+            }
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onCloseMobile={() => setRailOpenMobile(false)}
+          />
+        }
+        topBar={
+          <TopBar
+            hasActiveCase={Boolean(activeCase)}
+            title={activeCase?.title || 'ForensicQuery'}
+            status={activeCase?.status}
+            fileCount={totalCount}
+            activeCount={activeCount}
+            pinnedCount={pinnedCount}
+            pinnedOnly={pinnedOnly}
+            isMockMode={isMockMode}
+            isExportingPdf={activeCase ? Boolean(exportingPdfByCase[activeCase.id]) : false}
+            scrolled={scrolled}
+            rightOpen={rightOpen}
+            onOpenMobileRail={() => setRailOpenMobile(true)}
+            onToggleRightPanel={() => setRightOpen((prev) => !prev)}
+            onChangeStatus={(nextStatus) =>
+              activeCase &&
+              dispatch({ type: 'SET_CASE_STATUS', chatId: activeCase.id, status: nextStatus })
+            }
+            onTogglePinnedOnly={() =>
+              activeCase &&
+              setPinnedOnlyByCase((prev) => ({
+                ...prev,
+                [activeCase.id]: !prev[activeCase.id],
+              }))
+            }
+            onExportPdf={handleExportPdf}
+          />
+        }
+        main={
+          activeCase ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Scrollable Center Reading Canvas */}
+              <div
+                ref={scrollContainerRef}
+                onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
+                className="min-h-0 flex-1 overflow-y-auto"
+              >
+                <div className="mx-auto w-full max-w-[720px] px-6 pt-6 pb-10">
+                  {!hasFiles ? (
+                    <UploadHero
+                      key={activeCase.id}
+                      onUploadFiles={handleUploadFiles}
+                      isUploading={isUploading}
+                    />
+                  ) : (
+                    <>
+                      <CaseBrief
+                        brief={activeCase.brief}
+                        fileCount={totalCount}
+                        collapsed={briefCollapsed}
+                        onToggleCollapse={() =>
+                          dispatch({ type: 'TOGGLE_BRIEF_COLLAPSED', chatId: activeCase.id })
+                        }
+                        activeSource={
+                          rightOpen && rightTab === 'inspector'
+                            ? activeInspectorSelection?.focusedSource
+                            : null
+                        }
+                        onCitationClick={openInspectorForBrief}
+                      />
+
+                      {!hasMessages && (
+                        <SampleQuestions
+                          questions={chips}
+                          disabled={isInFlight}
+                          onPick={handleAsk}
+                        />
+                      )}
+                    </>
+                  )}
+
+                  <Conversation
+                    messages={messages}
+                    audioByMsg={audioByMsg}
+                    onRetryAudio={(messageId, text) =>
+                      triggerSpeak(messageId, text, { autoPlay: true })
+                    }
+                    totalFileCount={totalCount}
+                    pinnedOnly={pinnedOnly}
+                    onShowAllTurns={() =>
+                      setPinnedOnlyByCase((prev) => ({ ...prev, [activeCase.id]: false }))
+                    }
+                    activeSource={
+                      rightOpen && rightTab === 'inspector'
+                        ? activeInspectorSelection?.focusedSource
+                        : null
+                    }
+                    onCitationClick={openInspectorForMessage}
+                    onViewExcerpts={(msg, ordered) =>
+                      openInspectorForMessage(ordered?.[0]?.source, msg, ordered)
+                    }
+                    onTogglePin={(messageId) =>
+                      dispatch({
+                        type: 'TOGGLE_PIN_MESSAGE',
+                        chatId: activeCase.id,
+                        messageId,
+                      })
+                    }
+                    onIncludeAllFiles={() =>
+                      dispatch({
+                        type: 'SET_ACTIVE_IDS',
+                        chatId: activeCase.id,
+                        activeIds: files.map((f) => f.evidence_id),
+                      })
+                    }
+                    onInspectAbstentionPassage={openInspectorForAbstention}
+                    onRetry={handleRetry}
+                  />
+                </div>
+              </div>
+
+              {/* Pinned Bottom Composer */}
+              <Composer
+                caseId={activeCase.id}
+                inputRef={composerInputRef}
+                value={draft}
+                onChange={(val) =>
+                  dispatch({ type: 'SET_DRAFT', chatId: activeCase.id, value: val })
+                }
+                onSubmit={handleAsk}
+                activeCount={activeCount}
+                totalCount={totalCount}
+                isInFlight={isInFlight}
+                onOpenEvidence={() => {
+                  setRightTab('evidence');
+                  setRightOpen(true);
+                }}
+                onNotify={pushToast}
+              />
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-sunken text-ink-500">
+                <FolderOpen className="h-5 w-5" />
+              </div>
+              <h2 className="mt-4 font-serif text-[26px] font-semibold leading-[32px] tracking-[-0.01em] text-ink-900">
+                No case selected
+              </h2>
+              <p className="mt-2 max-w-[380px] text-[14px] leading-[22px] text-ink-500">
+                Create a new isolated case workspace to upload evidence files and start cited
+                investigation.
+              </p>
+              <Button
+                variant="primary"
+                className="mt-5"
+                onClick={() => setNewCaseOpen(true)}
+              >
+                <Plus className="h-4 w-4" />
+                <span>New case</span>
+              </Button>
+            </div>
+          )
+        }
+        rightPanel={
+          <RightPanel
+            isOpen={Boolean(activeCase) && rightOpen}
+            activeTab={rightTab}
+            inspectorEnabled={Boolean(activeInspectorSelection)}
+            onChangeTab={setRightTab}
+            onClose={() => setRightOpen(false)}
+            evidenceContent={
+              <EvidenceList
+                key={activeCase?.id}
+                files={files}
+                activeIds={activeIds}
+                onToggleFile={(evidenceId) =>
+                  activeCase &&
+                  dispatch({
+                    type: 'TOGGLE_EVIDENCE',
+                    chatId: activeCase.id,
+                    evidenceId,
+                  })
+                }
+                onSelectAll={() =>
+                  activeCase &&
+                  dispatch({
+                    type: 'SET_ACTIVE_IDS',
+                    chatId: activeCase.id,
+                    activeIds: files.map((f) => f.evidence_id),
+                  })
+                }
+                onSelectNone={() =>
+                  activeCase &&
+                  dispatch({
+                    type: 'SET_ACTIVE_IDS',
+                    chatId: activeCase.id,
+                    activeIds: [],
+                  })
+                }
+                onUploadFiles={handleUploadFiles}
+                isUploading={isUploading}
+              />
+            }
+            timelineContent={
+              <TimelineView
+                events={timelineEvents}
+                onSelectEvent={handleSelectTimelineEvent}
+              />
+            }
+            inspectorContent={
+              <Inspector
+                selection={activeInspectorSelection}
+                files={files}
+                highlightEntities={highlightEntities}
+                onToggleHighlightEntities={handleToggleHighlightEntities}
+                onBackToEvidence={() => setRightTab('evidence')}
+                onAskAboutSource={handleAskAboutSource}
+              />
+            }
+          />
+        }
+      />
+
+      {/* Court-ready print view — visible only under @media print */}
+      <PrintBrief caseObj={activeCase} mode={printMode} />
+
+      {/* Modals & Command Palette (hidden during print) */}
+      <div className="print:hidden">
+        <NewCaseModal
+          isOpen={newCaseOpen}
+          existingCases={casesList}
+          onClose={() => setNewCaseOpen(false)}
+          onCreate={handleCreateCase}
+        />
+
+        <DeleteCaseModal
+          targetCase={deleteState.target}
+          isDeleting={deleteState.isDeleting}
+          error={deleteState.error}
+          onClose={() =>
+            !deleteState.isDeleting &&
+            setDeleteState({ target: null, isDeleting: false, error: null })
+          }
+          onConfirm={handleConfirmDeleteCase}
+          onRemoveLocalOnly={() =>
+            deleteState.target && finalizeLocalDelete(deleteState.target.id)
+          }
+        />
+
+        <CommandPalette
+          isOpen={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+          cases={casesList}
+          activeCase={activeCase}
+          pinnedOnly={pinnedOnly}
+          onNewCase={() => setNewCaseOpen(true)}
+          onDeleteCurrentCase={() =>
+            activeCase &&
+            setDeleteState({ target: activeCase, isDeleting: false, error: null })
+          }
+          onExportBrief={() => handleExportBrief('all')}
+          onOpenTimeline={() => {
+            setRightTab('timeline');
+            setRightOpen(true);
+          }}
+          onOpenEvidence={() => {
+            setRightTab('evidence');
+            setRightOpen(true);
+          }}
+          onTogglePinnedFilter={() =>
+            activeCase &&
+            setPinnedOnlyByCase((prev) => ({
+              ...prev,
+              [activeCase.id]: !prev[activeCase.id],
+            }))
+          }
+          onSelectCase={handleSelectCase}
+          onToggleFile={(evidenceId) =>
+            activeCase &&
+            dispatch({
+              type: 'TOGGLE_EVIDENCE',
+              chatId: activeCase.id,
+              evidenceId,
+            })
+          }
+          onJumpToQuestion={handleJumpToQuestion}
+        />
+
+        <Toast toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    </>
+  );
+}

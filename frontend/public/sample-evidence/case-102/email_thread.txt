@@ -1,0 +1,10 @@
+From: security-ops@meridianfs.example
+To: hr-ops@meridianfs.example
+Subject: RE: Badge anomalies — 21 Feb
+
+We reviewed Friday night's entries. Three entries on B-3310 are inconsistent with L. Ferreira's travel. Requesting a hold on the Finance Vault audit trail.
+
+From: facilities@meridianfs.example
+Subject: RE: Badge anomalies — 21 Feb
+
+B-3310 was last seen in the lost-property box at Level 3 reception on 17 February. We have no record of it being signed out.

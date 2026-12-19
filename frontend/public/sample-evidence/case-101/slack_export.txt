@@ -1,0 +1,5 @@
+[2025-03-12 16:22] d.alvarez: reminder that the Hale badge still shows active in the system, facilities hasn't gotten the ticket yet
+[2025-03-12 16:25] t.brennan: I'll chase it Monday
+
+[2025-03-14 02:18] p.nair: seeing ~2.3GB going out of srv-core-02 to an external IP, paging Dana
+[2025-03-14 02:20] d.alvarez: on my way, killing the session

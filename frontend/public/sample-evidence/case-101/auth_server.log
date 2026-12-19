@@ -1,0 +1,8 @@
+Mar 14 01:44:02 srv-core-02 sshd[8841]: Failed password for svc_backup from 10.20.4.17 port 51022 ssh2
+Mar 14 01:44:09 srv-core-02 sshd[8841]: Failed password for svc_backup from 10.20.4.17 port 51022 ssh2
+
+Mar 14 01:46:58 srv-core-02 sshd[8860]: Accepted password for svc_backup from 10.20.4.17 port 51107 ssh2
+Mar 14 01:47:31 srv-core-02 sudo: svc_backup : TTY=pts/1 ; USER=root ; COMMAND=/usr/bin/tar czf /tmp/.hr_export.tgz /srv/hr
+
+Mar 14 02:09:44 srv-core-02 kernel: [fw] OUTBOUND ACCEPT src=10.20.4.17 dst=203.0.113.58 dpt=443 bytes=2469606400
+Mar 14 02:10:02 srv-core-02 sshd[8860]: pam_unix(sshd:session): session closed for user svc_backup

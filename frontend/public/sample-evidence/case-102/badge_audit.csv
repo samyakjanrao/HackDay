@@ -1,0 +1,8 @@
+badge_id,issued_to,issued,status
+B-3310,L. Ferreira,2024-06-02,ACTIVE
+B-3311,L. Ferreira,2025-02-18,ACTIVE (reissued; duplicate of B-3310)
+
+timestamp,badge_id,door,result
+2025-02-21 22:14:09,B-3310,Executive Floor 7,GRANTED
+2025-02-21 22:14:40,B-3310,Finance Vault,GRANTED
+2025-02-21 22:51:17,B-3310,Parking Gate P2,GRANTED
