@@ -1,0 +1,580 @@
+import { createContext, useContext, useEffect, useReducer } from 'react';
+import { SEED_CASES, resetMockStore } from '../services/mockData.js';
+import {
+  buildCaseIdFromNumber,
+  formatCaseTitle,
+  normalizeCaseName,
+  normalizeCaseNumber,
+  parseLegacyCaseTitle,
+  CASE_STATUS_MAP,
+} from '../lib/format.js';
+
+const STORAGE_KEY = 'fq:v1';
+
+function normalizeStatus(status, fallback = 'under_investigation') {
+  return CASE_STATUS_MAP[status] ? status : fallback;
+}
+
+function migrateCase(raw, id) {
+  const fallbackParsed = parseLegacyCaseTitle(raw?.title, id);
+  const caseNumber = normalizeCaseNumber(raw?.caseNumber ?? fallbackParsed.caseNumber);
+  const caseName = normalizeCaseName(raw?.caseName ?? fallbackParsed.caseName) || 'Untitled';
+  const defaultStatus = id === 'case_102' ? 'pending' : 'under_investigation';
+  const status = normalizeStatus(raw?.status, defaultStatus);
+  const messages = Array.isArray(raw?.messages)
+    ? raw.messages.map((m) => ({
+        ...m,
+        pinned: Boolean(m?.pinned),
+        ...(m?.status === 'loading'
+          ? {
+              status: 'error',
+              error: 'Request was interrupted when the page reloaded.',
+            }
+          : {}),
+      }))
+    : [];
+
+  const files = Array.isArray(raw?.files) ? raw.files : [];
+  const brief = raw?.brief || null;
+  const isFresh =
+    typeof raw?.isFresh === 'boolean'
+      ? raw.isFresh
+      : files.length === 0 && !brief && messages.length === 0;
+
+  return {
+    id: raw?.id || id,
+    caseNumber,
+    caseName,
+    title: formatCaseTitle(caseNumber, caseName),
+    status,
+    updatedAt: raw?.updatedAt || Date.now(),
+    files,
+    activeIds: Array.isArray(raw?.activeIds) ? raw.activeIds : [],
+    brief,
+    messages,
+    isFresh,
+  };
+}
+
+function cloneSeedCases() {
+  const byId = {};
+  const order = [];
+  for (const seed of SEED_CASES) {
+    order.push(seed.id);
+    const caseNumber = seed.caseNumber || parseLegacyCaseTitle(seed.title, seed.id).caseNumber;
+    const caseName = seed.caseName || parseLegacyCaseTitle(seed.title, seed.id).caseName;
+    byId[seed.id] = {
+      id: seed.id,
+      caseNumber,
+      caseName,
+      title: formatCaseTitle(caseNumber, caseName),
+      status: normalizeStatus(seed.status, seed.id === 'case_102' ? 'pending' : 'under_investigation'),
+      updatedAt: seed.updatedAt,
+      files: seed.files.map((f) => ({ ...f })),
+      activeIds: [...seed.activeIds],
+      brief: seed.brief
+        ? {
+            key_points: [...seed.brief.key_points],
+            citations: [...seed.brief.citations],
+            excerpts: seed.brief.excerpts ? { ...seed.brief.excerpts } : undefined,
+            focus: seed.brief.focus || '',
+            chunkCount: seed.brief.chunkCount || 0,
+          }
+        : null,
+      messages: [],
+      isFresh: false,
+    };
+  }
+  return {
+    order,
+    cases: byId,
+    activeCaseId: order[0] || null,
+    drafts: {},
+    scrollPositions: {},
+    briefCollapsed: {},
+  };
+}
+
+function hydrateState() {
+  const fallback = cloneSeedCases();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.order) || !parsed.cases) {
+      return fallback;
+    }
+
+    const sanitizedCases = {};
+    const validOrder = parsed.order.filter((id) => parsed.cases[id]);
+
+    // Preserve intentionally empty state (user deleted all cases)
+    if (validOrder.length === 0) {
+      return {
+        order: [],
+        cases: {},
+        activeCaseId: null,
+        drafts: {},
+        scrollPositions: {},
+        briefCollapsed: {},
+      };
+    }
+
+    for (const id of validOrder) {
+      sanitizedCases[id] = migrateCase(parsed.cases[id], id);
+    }
+
+    return {
+      order: validOrder,
+      cases: sanitizedCases,
+      activeCaseId:
+        parsed.activeCaseId && sanitizedCases[parsed.activeCaseId]
+          ? parsed.activeCaseId
+          : validOrder[0],
+      drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
+      scrollPositions: {},
+      briefCollapsed:
+        parsed.briefCollapsed && typeof parsed.briefCollapsed === 'object'
+          ? parsed.briefCollapsed
+          : {},
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'SELECT_CASE': {
+      if (!state.cases[action.chatId]) return state;
+      return { ...state, activeCaseId: action.chatId };
+    }
+
+    case 'CREATE_CASE': {
+      const caseNumber = normalizeCaseNumber(action.caseNumber);
+      const caseName = normalizeCaseName(action.caseName);
+      if (!caseNumber || !caseName) return state;
+
+      let id = action.id || buildCaseIdFromNumber(caseNumber);
+      // Safety guarantee against ID collision
+      if (state.cases[id]) {
+        id = `${id}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+      const status = normalizeStatus(action.status, 'under_investigation');
+      const newCase = {
+        id,
+        caseNumber,
+        caseName,
+        title: formatCaseTitle(caseNumber, caseName),
+        status,
+        updatedAt: Date.now(),
+        files: [],
+        activeIds: [],
+        brief: null,
+        messages: [],
+        isFresh: true,
+      };
+      return {
+        ...state,
+        order: [id, ...state.order],
+        cases: { ...state.cases, [id]: newCase },
+        activeCaseId: id,
+        drafts: { ...state.drafts, [id]: '' },
+        briefCollapsed: { ...state.briefCollapsed, [id]: false },
+      };
+    }
+
+    case 'RENAME_CASE': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const nextName = normalizeCaseName(action.caseName ?? action.title);
+      if (!nextName) return state;
+
+      const lower = nextName.toLowerCase();
+      const hasDuplicate = state.order.some(
+        (id) =>
+          id !== action.chatId &&
+          normalizeCaseName(state.cases[id]?.caseName).toLowerCase() === lower,
+      );
+      if (hasDuplicate) return state;
+
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            caseName: nextName,
+            title: formatCaseTitle(existing.caseNumber, nextName),
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
+
+    case 'SET_CASE_STATUS': {
+      const existing = state.cases[action.chatId];
+      if (!existing || !CASE_STATUS_MAP[action.status]) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            status: action.status,
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
+
+    case 'DELETE_CASE': {
+      const { chatId } = action;
+      if (!state.cases[chatId]) return state;
+
+      const prevIndex = state.order.indexOf(chatId);
+      const nextOrder = state.order.filter((id) => id !== chatId);
+      const nextCases = { ...state.cases };
+      delete nextCases[chatId];
+
+      const nextDrafts = { ...state.drafts };
+      delete nextDrafts[chatId];
+
+      const nextScroll = { ...state.scrollPositions };
+      delete nextScroll[chatId];
+
+      const nextCollapsed = { ...state.briefCollapsed };
+      delete nextCollapsed[chatId];
+
+      let nextActiveId = state.activeCaseId;
+      if (state.activeCaseId === chatId) {
+        nextActiveId =
+          nextOrder[prevIndex] || nextOrder[prevIndex - 1] || nextOrder[0] || null;
+      }
+
+      return {
+        ...state,
+        order: nextOrder,
+        cases: nextCases,
+        activeCaseId: nextActiveId,
+        drafts: nextDrafts,
+        scrollPositions: nextScroll,
+        briefCollapsed: nextCollapsed,
+      };
+    }
+
+    case 'TOGGLE_EVIDENCE': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const has = existing.activeIds.includes(action.evidenceId);
+      const nextActive = has
+        ? existing.activeIds.filter((id) => id !== action.evidenceId)
+        : [...existing.activeIds, action.evidenceId];
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: { ...existing, activeIds: nextActive },
+        },
+      };
+    }
+
+    case 'SET_ACTIVE_IDS': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const validIds = new Set(existing.files.map((f) => f.evidence_id));
+      const nextActive = (action.activeIds || []).filter((id) => validIds.has(id));
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: { ...existing, activeIds: nextActive },
+        },
+      };
+    }
+
+    case 'MERGE_REMOTE_FILES': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const remoteFiles = Array.isArray(action.files) ? action.files : [];
+      const prevIds = new Set(existing.files.map((f) => f.evidence_id));
+      const prevActiveSet = new Set(existing.activeIds);
+      const nextActive = [];
+
+      for (const rf of remoteFiles) {
+        if (!prevIds.has(rf.evidence_id) || prevActiveSet.has(rf.evidence_id)) {
+          nextActive.push(rf.evidence_id);
+        }
+      }
+
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            files: remoteFiles.map((f) => ({ ...f })),
+            activeIds: nextActive,
+          },
+        },
+      };
+    }
+
+    case 'APPLY_UPLOAD': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const res = action.payload || {};
+      const indexed = Array.isArray(res.files_indexed) ? res.files_indexed : [];
+      const mergedMap = new Map(existing.files.map((f) => [f.evidence_id, f]));
+      for (const file of indexed) {
+        mergedMap.set(file.evidence_id, { ...mergedMap.get(file.evidence_id), ...file });
+      }
+      const mergedFiles = Array.from(mergedMap.values());
+      const mergedActive = Array.from(
+        new Set([...existing.activeIds, ...indexed.map((f) => f.evidence_id)]),
+      );
+
+      const summary = res.summary
+        ? {
+            key_points: Array.isArray(res.summary.key_points) ? res.summary.key_points : [],
+            citations: Array.isArray(res.summary.citations) ? res.summary.citations : [],
+            excerpts:
+              res.summary.excerpts && typeof res.summary.excerpts === 'object'
+                ? { ...(existing.brief?.excerpts || {}), ...res.summary.excerpts }
+                : existing.brief?.excerpts,
+            focus: (action.summaryFocus || '').trim() || existing.brief?.focus || '',
+            chunkCount:
+              typeof res.chunk_count === 'number'
+                ? res.chunk_count
+                : existing.brief?.chunkCount || 0,
+          }
+        : existing.brief;
+
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            files: mergedFiles,
+            activeIds: mergedActive,
+            brief: summary,
+            isFresh: false,
+            updatedAt: Date.now(),
+          },
+        },
+        briefCollapsed: {
+          ...state.briefCollapsed,
+          [action.chatId]: false,
+        },
+      };
+    }
+
+    case 'START_ASK': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const hadMessages = existing.messages.length > 0;
+      const msg = {
+        id: action.messageId,
+        question: action.question,
+        status: 'loading',
+        answer: '',
+        abstained: false,
+        citations: [],
+        excerpts: [],
+        scopeIds: [...action.scopeIds],
+        askedAt: Date.now(),
+        pinned: false,
+        error: null,
+      };
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            messages: [...existing.messages, msg],
+            updatedAt: Date.now(),
+          },
+        },
+        briefCollapsed: hadMessages
+          ? state.briefCollapsed
+          : { ...state.briefCollapsed, [action.chatId]: true },
+      };
+    }
+
+    case 'RETRY_ASK_START': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            messages: existing.messages.map((m) =>
+              m.id === action.messageId
+                ? {
+                    ...m,
+                    status: 'loading',
+                    error: null,
+                    scopeIds: [...action.scopeIds],
+                    askedAt: Date.now(),
+                  }
+                : m,
+            ),
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
+
+    case 'FINISH_ASK': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      const res = action.payload || {};
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            messages: existing.messages.map((m) =>
+              m.id === action.messageId
+                ? {
+                    ...m,
+                    status: 'done',
+                    answer: typeof res.answer === 'string' ? res.answer : '',
+                    abstained: Boolean(res.abstained),
+                    citations: Array.isArray(res.citations) ? res.citations : [],
+                    excerpts: Array.isArray(res.excerpts) ? res.excerpts : [],
+                    error: null,
+                  }
+                : m,
+            ),
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
+
+    case 'FAIL_ASK': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            messages: existing.messages.map((m) =>
+              m.id === action.messageId
+                ? {
+                    ...m,
+                    status: 'error',
+                    error: action.error || 'Request failed.',
+                  }
+                : m,
+            ),
+          },
+        },
+      };
+    }
+
+    case 'TOGGLE_PIN_MESSAGE': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            messages: existing.messages.map((m) =>
+              m.id === action.messageId && m.status === 'done' && !m.abstained
+                ? { ...m, pinned: !m.pinned }
+                : m,
+            ),
+          },
+        },
+      };
+    }
+
+    case 'SET_DRAFT': {
+      return {
+        ...state,
+        drafts: {
+          ...state.drafts,
+          [action.chatId]: action.value,
+        },
+      };
+    }
+
+    case 'SET_SCROLL': {
+      return {
+        ...state,
+        scrollPositions: {
+          ...state.scrollPositions,
+          [action.chatId]: action.top,
+        },
+      };
+    }
+
+    case 'TOGGLE_BRIEF_COLLAPSED': {
+      const current = Boolean(state.briefCollapsed[action.chatId]);
+      return {
+        ...state,
+        briefCollapsed: {
+          ...state.briefCollapsed,
+          [action.chatId]: !current,
+        },
+      };
+    }
+
+    case 'RESET_DEMO': {
+      resetMockStore();
+      return cloneSeedCases();
+    }
+
+    default:
+      return state;
+  }
+}
+
+const CaseStoreContext = createContext(null);
+
+export function CaseStoreProvider({ children }) {
+  const [state, dispatch] = useReducer(reducer, undefined, hydrateState);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const snapshot = {
+          order: state.order,
+          cases: state.cases,
+          activeCaseId: state.activeCaseId,
+          drafts: state.drafts,
+          briefCollapsed: state.briefCollapsed,
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      } catch {
+        // Ignore quota or privacy-mode storage errors
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [state.order, state.cases, state.activeCaseId, state.drafts, state.briefCollapsed]);
+
+  return (
+    <CaseStoreContext.Provider value={{ state, dispatch }}>
+      {children}
+    </CaseStoreContext.Provider>
+  );
+}
+
+export function useCaseStore() {
+  const ctx = useContext(CaseStoreContext);
+  if (!ctx) {
+    throw new Error('useCaseStore must be used inside CaseStoreProvider');
+  }
+  return ctx;
+}
