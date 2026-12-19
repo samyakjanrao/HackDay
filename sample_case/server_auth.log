@@ -1,0 +1,8 @@
+2026-11-14T21:10:04Z SRV-COBALT-02 sshd[4821]: session closed for user mvance from 10.14.8.19 port 51204
+2026-11-15T00:44:02Z SRV-COBALT-02 sshd[5190]: Accepted password for mvance from 10.14.22.87 port 49812 ssh2
+2026-11-15T00:45:17Z SRV-COBALT-02 sudo[5203]: mvance : 1 incorrect password attempt ; TTY=pts/0 ; PWD=/home/mvance ; USER=root ; COMMAND=/usr/bin/ls /secure/cobalt
+2026-11-15T00:47:29Z SRV-COBALT-02 sudo[5214]: mvance : TTY=pts/0 ; PWD=/home/mvance ; USER=root ; COMMAND=/usr/bin/tar -czf /tmp/project_cobalt_v4.tar.gz /secure/cobalt/v4
+2026-11-15T00:51:39Z SRV-COBALT-02 network-audit[5240]: outbound SCP transfer file=/tmp/project_cobalt_v4.tar.gz size=4.2GB dst=198.51.100.44 port=22 user=mvance
+2026-11-15T00:53:12Z SRV-COBALT-02 sudo[5261]: mvance : TTY=pts/0 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/rm -f /tmp/project_cobalt_v4.tar.gz
+2026-11-15T00:53:58Z SRV-COBALT-02 syslog-guard[5268]: ALERT attempted truncation of /var/log/auth.log by uid=0 (original session mvance from 10.14.22.87)
+2026-11-15T00:54:21Z SRV-COBALT-02 sshd[5190]: session closed for user mvance from 10.14.22.87 port 49812

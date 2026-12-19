@@ -1,0 +1,23 @@
+INITIAL FORENSIC INCIDENT REPORT
+Report ID: IR-2026-1114-09
+Organization: Helix BioLabs — Security Operations Center
+Prepared By: Priya Nair (SOC Lead)
+Date: 2026-11-15T09:00:00Z
+Severity: HIGH
+
+1. INCIDENT SUMMARY
+At 00:54:05Z on 2026-11-15, automated SIEM alert SI-8834 triggered on host SRV-COBALT-02 (located in Server Room B2) after an attempted truncation of /var/log/auth.log. Subsequent log review revealed that a 4.2 GB compressed archive named project_cobalt_v4.tar.gz was created from /secure/cobalt/v4 and transferred via outbound SCP to external IP address 198.51.100.44 at 00:51:39Z.
+
+2. KEY ANOMALY & CONTRADICTION
+Physical badge logs show badge B-402 (assigned to Senior Systems Admin Marcus Vance) exiting the Main Lobby Turnstile at 21:14:33Z and the West Parking Gate at 21:19:02Z on 2026-11-14. However, the same badge B-402 was used to enter Server Room B2 at 00:42:18Z and exit at 00:55:47Z on 2026-11-15. Chat records indicate Marcus Vance left a spare B-402 badge inside Locker 14 for maintenance access. Meanwhile, contractor badge B-217 (Devon Brooks) entered the Side Service Door at 00:36:05Z and exited at 01:02:14Z.
+
+3. CONTAINMENT ACTIONS TAKEN
+- Isolated SRV-COBALT-02 from the corporate and external networks at 01:30:00Z.
+- Disabled credentials for user mvance and suspended badges B-402 and B-217 pending investigation.
+- Preserved forensic disk image of jump host 10.14.22.87 (SHA-256: 8f3a19c7e4b201d9941f6c8d2a7e5b03f4421a8c9e0b7d31f2e6a9c4b5d8e012).
+
+4. UNRESOLVED ITEMS
+- Ownership and operator identity of external IP 198.51.100.44 have NOT yet been confirmed by ISP subpoena.
+- No financial records, ransom demands, or payment transfers have been identified.
+- The exact contents of Devon Brooks's laptop sleeve have NOT been inspected.
+- No CCTV footage from the Side Service Door has been provided yet due to a scheduled recorder swap.

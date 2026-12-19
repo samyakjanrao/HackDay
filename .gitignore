@@ -1,0 +1,9 @@
+.env
+forensic_db/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.bak
+chroma_db/
+chroma_data/

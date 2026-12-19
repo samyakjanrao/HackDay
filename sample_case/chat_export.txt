@@ -1,0 +1,11 @@
+# Internal Team Chat Export — Channel: #ops-maintenance
+Exported: 2026-11-15T08:30:00Z
+Participants: Marcus Vance (mvance), Devon Brooks (dbrooks)
+
+[2026-11-14T20:42:11Z] dbrooks: Hey Marcus, did the weekend patch window for SRV-COBALT-02 move to tonight or Sunday?
+[2026-11-14T20:44:05Z] mvance: Sunday night only. Do NOT touch SRV-COBALT-02 tonight, the v4 archive is staged for Monday review.
+[2026-11-14T20:46:33Z] dbrooks: Got it. I still need to swap the dead UPS battery in Rack 3 though.
+[2026-11-14T20:48:19Z] mvance: Okay, I'm heading home in 20 minutes. I left my spare physical badge B-402 inside Locker 14 in the breakroom just in case Facilities locks the main cabinet again. Don't lose it.
+[2026-11-14T20:49:02Z] dbrooks: Thanks, I'll put it back before I clock out. What's the local jump host IP for the UPS console?
+[2026-11-14T20:50:15Z] mvance: 10.14.22.87 — that's the crash-cart terminal next to Rack 2. Keep it off the external VLAN.
+[2026-11-14T20:51:40Z] dbrooks: Understood. Drive safe.

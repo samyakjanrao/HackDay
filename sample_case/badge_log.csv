@@ -1,0 +1,11 @@
+timestamp,badge_id,person_name,role,door_location,event,result
+2026-11-14T18:05:11Z,B-402,Marcus Vance,Senior Systems Admin,Main Lobby Turnstile,ENTRY,GRANTED
+2026-11-14T21:14:33Z,B-402,Marcus Vance,Senior Systems Admin,Main Lobby Turnstile,EXIT,GRANTED
+2026-11-14T21:19:02Z,B-402,Marcus Vance,Senior Systems Admin,West Parking Gate,EXIT,GRANTED
+2026-11-14T22:01:44Z,B-119,Elena Rostova,Night Security Officer,Main Lobby Turnstile,ENTRY,GRANTED
+2026-11-14T23:45:10Z,B-119,Elena Rostova,Night Security Officer,Floor 2 Patrol Checkpoint,PATROL_SCAN,GRANTED
+2026-11-15T00:36:05Z,B-217,Devon Brooks,Lab Contractor,Side Service Door,ENTRY,GRANTED
+2026-11-15T00:42:18Z,B-402,Marcus Vance,Senior Systems Admin,Server Room B2,ENTRY,GRANTED
+2026-11-15T00:55:47Z,B-402,Marcus Vance,Senior Systems Admin,Server Room B2,EXIT,GRANTED
+2026-11-15T01:02:14Z,B-217,Devon Brooks,Lab Contractor,Side Service Door,EXIT,GRANTED
+2026-11-15T01:12:09Z,B-119,Elena Rostova,Night Security Officer,Server Room B2,ENTRY,GRANTED
