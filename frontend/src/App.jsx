@@ -8,6 +8,7 @@ import DualPaneWorkspace from './components/layout/DualPaneWorkspace.jsx';
 import EvidenceList from './components/evidence/EvidenceList.jsx';
 import TimelineView from './components/evidence/TimelineView.jsx';
 import Inspector from './components/evidence/Inspector.jsx';
+import EvidenceGraphModal from './components/evidence/EvidenceGraphModal.jsx';
 import UploadHero from './components/case/UploadHero.jsx';
 import CaseBrief from './components/case/CaseBrief.jsx';
 import SampleQuestions from './components/case/SampleQuestions.jsx';
@@ -65,6 +66,7 @@ export default function App() {
 
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [cameraTargetChatId, setCameraTargetChatId] = useState(null);
+  const [graphOpen, setGraphOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [deleteState, setDeleteState] = useState({
     target: null,
@@ -195,7 +197,7 @@ export default function App() {
       }
 
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (newCaseOpen || cameraTargetChatId || commandPaletteOpen || deleteState.target) return;
+      if (newCaseOpen || cameraTargetChatId || graphOpen || commandPaletteOpen || deleteState.target) return;
 
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) {
@@ -207,7 +209,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [newCaseOpen, cameraTargetChatId, commandPaletteOpen, deleteState.target]);
+  }, [newCaseOpen, cameraTargetChatId, graphOpen, commandPaletteOpen, deleteState.target]);
 
   // Restore scroll position when switching cases
   useEffect(() => {
@@ -766,6 +768,53 @@ export default function App() {
     [activeCase],
   );
 
+  const handleViewGraphExcerptInInspector = useCallback(
+    (source, excerptObj) => {
+      if (!activeCase || !source) return;
+      setGraphOpen(false);
+      if (splitOpen) {
+        dispatch({ type: 'CLOSE_SPLIT' });
+      }
+
+      const items = [];
+      const seen = new Set();
+      const pushItem = (src, text, citedInAnswer) => {
+        if (!src || seen.has(src)) return;
+        seen.add(src);
+        items.push({ source: src, text: text || '', citedInAnswer: Boolean(citedInAnswer) });
+      };
+
+      pushItem(source, excerptObj?.text || '', Boolean(excerptObj?.messageId));
+
+      if (excerptObj?.messageId) {
+        const msg = (activeCase.messages || []).find((m) => m.id === excerptObj.messageId);
+        if (msg?.excerpts) {
+          for (const ex of msg.excerpts) {
+            pushItem(ex.source, ex.text, (msg.citations || []).includes(ex.source));
+          }
+        }
+      } else if (activeCase.brief?.excerpts) {
+        for (const [src, ex] of Object.entries(activeCase.brief.excerpts)) {
+          if (src === source) pushItem(src, ex?.text, false);
+        }
+      }
+
+      const flashKey = ++flashCounterRef.current;
+      setInspectorByCase((prev) => ({
+        ...prev,
+        [activeCase.id]: {
+          focusedSource: source,
+          flashKey,
+          subtitle: 'Opened from Evidence Relationship Graph',
+          items,
+        },
+      }));
+      setRightTab('inspector');
+      setRightOpen(true);
+    },
+    [activeCase, splitOpen, dispatch],
+  );
+
   const handleAskAboutSource = useCallback(
     (source) => {
       if (!activeCase) return;
@@ -839,6 +888,7 @@ export default function App() {
             isExportingPdf={activeCase ? Boolean(exportingPdfByCase[activeCase.id]) : false}
             scrolled={scrolled}
             rightOpen={rightOpen && !splitOpen}
+            graphOpen={graphOpen}
             splitOpen={splitOpen}
             onOpenMobileRail={() => setRailOpenMobile(true)}
             onToggleRightPanel={() => {
@@ -849,6 +899,7 @@ export default function App() {
                 setRightOpen((prev) => !prev);
               }
             }}
+            onToggleGraph={() => setGraphOpen((prev) => !prev)}
             onToggleSplitView={handleToggleSplitView}
             onChangeStatus={(nextStatus) =>
               activeCase &&
@@ -1170,6 +1221,13 @@ export default function App() {
           onUploadPhoto={handleUploadPhoto}
         />
 
+        <EvidenceGraphModal
+          isOpen={Boolean(activeCase) && graphOpen}
+          activeCase={activeCase}
+          onClose={() => setGraphOpen(false)}
+          onViewInInspector={handleViewGraphExcerptInInspector}
+        />
+
         <DeleteCaseModal
           targetCase={deleteState.target}
           isDeleting={deleteState.isDeleting}
@@ -1198,6 +1256,7 @@ export default function App() {
           }
           onToggleSplitView={handleToggleSplitView}
           onSwapSplitPanes={handleSwapSplitPanes}
+          onOpenGraph={() => setGraphOpen(true)}
           onExportBrief={() => handleExportBrief('all')}
           onOpenTimeline={() => {
             setRightTab('timeline');

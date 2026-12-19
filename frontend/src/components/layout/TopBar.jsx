@@ -8,6 +8,7 @@ import {
   Check,
   Pin,
   Columns2,
+  Network,
 } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
@@ -27,9 +28,11 @@ export default function TopBar({
   scrolled,
   rightOpen,
   splitOpen,
+  graphOpen,
   onOpenMobileRail,
   onToggleRightPanel,
   onToggleSplitView,
+  onToggleGraph,
   onChangeStatus,
   onTogglePinnedOnly,
   onExportPdf,
@@ -180,6 +183,23 @@ export default function TopBar({
               <span className="tabular-nums">Pinned ({pinnedCount})</span>
             </button>
           )}
+
+          <Tooltip content="Evidence Relationship Graph" side="bottom">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onToggleGraph}
+              aria-pressed={graphOpen}
+              aria-label="Open Evidence Relationship Graph"
+              className={clsx(
+                'hidden sm:inline-flex',
+                graphOpen && 'bg-accent-soft text-accent',
+              )}
+            >
+              <Network className={clsx('h-3.5 w-3.5', graphOpen ? 'text-accent' : 'text-ink-500')} />
+              <span>Graph</span>
+            </Button>
+          </Tooltip>
 
           <Tooltip content={splitOpen ? 'Close split view' : 'Open split view'} side="bottom">
             <Button
