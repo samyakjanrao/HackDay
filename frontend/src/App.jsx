@@ -35,8 +35,14 @@ import { buildCaseTimeline } from './lib/timeline.js';
 
 const HIGHLIGHT_STORAGE_KEY = 'fq:highlightEntities';
 
+let idCounter = 0;
+
 function createId(prefix) {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  idCounter += 1;
+  return `${prefix}_${Date.now()}_${idCounter}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function readInitialHighlightPref() {
@@ -376,6 +382,10 @@ export default function App() {
         throw new Error('No active case selected.');
       }
       const res = await uploadEvidence(chatId, [photoFile], summaryFocus);
+      const indexed = Array.isArray(res?.files_indexed) ? res.files_indexed : [];
+      if (indexed.length === 0) {
+        throw new Error('Backend did not return any indexed evidence record for the photo.');
+      }
       liveSyncedRef.current.add(`${chatId}:live`);
       dispatch({
         type: 'APPLY_UPLOAD',
@@ -383,7 +393,12 @@ export default function App() {
         payload: res,
         summaryFocus,
       });
-      pushToast('Photo uploaded and indexed.', 'success');
+      const newIds = indexed.map((f) => f.evidence_id).filter(Boolean).join(', ');
+      pushToast(
+        newIds ? `Photo uploaded and indexed (${newIds}).` : 'Photo uploaded and indexed.',
+        'success',
+      );
+      return res;
     },
     [activeCase?.id, dispatch, pushToast],
   );
@@ -397,6 +412,11 @@ export default function App() {
           chatId,
           messageId,
           payload,
+        });
+        requestAnimationFrame(() => {
+          document
+            .getElementById(`turn-${messageId}`)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
         if (speak) {
           const spokenText = payload?.abstained
@@ -428,7 +448,10 @@ export default function App() {
 
       const chatId = targetCase.id;
       const messageId = createId('msg');
-      const scopeIds = [...targetCase.activeIds];
+      const validFileIds = new Set(targetCase.files.map((f) => f.evidence_id).filter(Boolean));
+      const scopeIds = Array.from(
+        new Set((targetCase.activeIds || []).filter((id) => validFileIds.has(id))),
+      );
 
       dispatch({ type: 'SET_DRAFT', chatId, value: '' });
       dispatch({ type: 'START_ASK', chatId, messageId, question, scopeIds });

@@ -277,7 +277,10 @@ function buildExcerptsMap(filenames = []) {
 
 const now = Date.now();
 
-export const SEED_CASES = [
+export const SEED_CASES = [];
+
+// Legacy seed definitions kept unexported for reference only (never preloaded on startup)
+const _LEGACY_SEED_CASES = [
   {
     id: 'case_101',
     caseNumber: '101',

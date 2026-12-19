@@ -22,6 +22,21 @@ ABSTENTION_MESSAGE = (
 CITATION_PATTERN = re.compile(r"\[([^\[\]]+#c\d+)\]")
 
 
+class LLMServiceError(RuntimeError):
+    """Raised when all Gemini models fail after retries (e.g. 429/503)."""
+
+    def __init__(self, message: str, status_code: int = 503) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _redact_api_key(text: str) -> str:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key:
+        text = text.replace(api_key, "[REDACTED]")
+    return text
+
+
 def _get_client() -> genai.Client:
     """Create a Gemini client using GEMINI_API_KEY from the environment."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -159,29 +174,60 @@ def extract_image_facts(
         "- If the image is blank or very dark, state that factually."
     )
 
-    response = _generate_with_fallback(
-        contents=[
-            prompt,
-            types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-        ]
-    )
-    text = (response.text or "").strip()
-    if not text:
+    response = None
+    try:
+        response = _generate_with_fallback(
+            contents=[
+                prompt,
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+            ]
+        )
+    except Exception as exc:
+        safe_msg = _redact_api_key(str(exc) or exc.__class__.__name__)
+        if _is_retryable_error(exc):
+            code = getattr(exc, "code", None)
+            status_code = 429 if code == 429 or "429" in safe_msg else 503
+            raise LLMServiceError(
+                f"Gemini Vision OCR is temporarily unavailable after retries across all "
+                f"configured models ({safe_msg}). Please try uploading '{file_name}' again shortly.",
+                status_code=status_code,
+            ) from exc
+        raise RuntimeError(
+            f"Gemini Vision OCR failed for '{file_name}': {safe_msg}"
+        ) from exc
+
+    text = (getattr(response, "text", None) or "").strip()
+    if not text or len(text) < 10:
         return (
             "VERBATIM VISIBLE TEXT (OCR):\n[No readable text visible]\n\n"
-            f"FACTUAL VISUAL DESCRIPTION:\nImage '{file_name}' appears blank, dark, or "
-            "contains no clearly visible details."
+            f"FACTUAL VISUAL DESCRIPTION:\nImage '{file_name}' was processed, but appears "
+            "blank, dark, or contains no clearly visible text or details."
+        )
+    if "FACTUAL VISUAL DESCRIPTION" not in text.upper():
+        text = (
+            f"{text}\n\n"
+            "FACTUAL VISUAL DESCRIPTION:\n"
+            f"Uploaded image evidence '{file_name}' (sparse OCR output; see visible text above)."
         )
     return text
 
 
 def _format_chunks_for_prompt(chunks: List[Dict]) -> str:
-    """Format retrieved chunks with explicit citation tags for Gemini."""
+    """Format retrieved chunks with explicit citation tags and evidence IDs for Gemini."""
     blocks = []
     for chunk in chunks:
         citation = chunk["citation"]
         text = chunk["text"]
-        blocks.append(f"[{citation}]\n{text}")
+        meta = chunk.get("metadata") or {}
+        evidence_id = meta.get("evidence_id")
+        file_name = meta.get("file_name")
+        if evidence_id and file_name:
+            header = f"[{citation}] (evidence_id: {evidence_id}, file_name: {file_name})"
+        elif evidence_id:
+            header = f"[{citation}] (evidence_id: {evidence_id})"
+        else:
+            header = f"[{citation}]"
+        blocks.append(f"{header}\n{text}")
     return "\n\n---\n\n".join(blocks)
 
 

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -202,6 +203,33 @@ class ForensicRAGEngine:
             records = metadata.get(chat_id, [])
         return [EvidenceFile(**record) for record in records]
 
+    def _next_evidence_index(self, chat_id: str, chat_files: List[Dict]) -> int:
+        """Compute the next non-colliding numeric evidence index (e1, e2, ...) for chat_id."""
+        pattern = re.compile(r"^e(\d+)$")
+        max_index = 0
+
+        for record in chat_files:
+            eid = str(record.get("evidence_id", "")).strip()
+            match = pattern.match(eid)
+            if match:
+                max_index = max(max_index, int(match.group(1)))
+
+        # Also inspect existing ChromaDB chunks in case metadata.json was reset/out-of-sync
+        try:
+            existing = self._collection.get(
+                where={"chat_id": chat_id},
+                include=["metadatas"],
+            )
+            for meta in existing.get("metadatas") or []:
+                eid = str((meta or {}).get("evidence_id", "")).strip()
+                match = pattern.match(eid)
+                if match:
+                    max_index = max(max_index, int(match.group(1)))
+        except Exception as exc:
+            logger.warning("Failed to inspect existing ChromaDB IDs for '%s': %s", chat_id, exc)
+
+        return max_index + 1
+
     def _get_all_chat_chunks(self, chat_id: str) -> List[Dict]:
         """Fetch every chunk belonging strictly to chat_id."""
         results = self._collection.get(
@@ -209,17 +237,19 @@ class ForensicRAGEngine:
             include=["documents", "metadatas"],
         )
         chunks: List[Dict] = []
+        ids = results.get("ids") or []
         documents = results.get("documents") or []
         metadatas = results.get("metadatas") or []
-        for doc, meta in zip(documents, metadatas):
+        for chunk_id, doc, meta in zip(ids, documents, metadatas):
             chunks.append(
                 {
+                    "chunk_id": chunk_id,
                     "citation": meta.get("citation", "unknown#c0"),
                     "text": doc,
                     "metadata": meta,
                 }
             )
-        # Sort deterministically by file_name and citation ID
+        # Sort deterministically by evidence_id and citation ID
         chunks.sort(key=lambda item: (item["metadata"].get("evidence_id", ""), item["citation"]))
         return chunks
 
@@ -246,14 +276,16 @@ class ForensicRAGEngine:
             include=["documents", "metadatas", "distances"],
         )
 
+        ids = (results.get("ids") or [[]])[0]
         docs = (results.get("documents") or [[]])[0]
         metas = (results.get("metadatas") or [[]])[0]
         distances = (results.get("distances") or [[]])[0]
 
         chunks: List[Dict] = []
-        for doc, meta, dist in zip(docs, metas, distances):
+        for chunk_id, doc, meta, dist in zip(ids, docs, metas, distances):
             chunks.append(
                 {
+                    "chunk_id": chunk_id,
                     "citation": meta.get("citation", "unknown#c0"),
                     "text": doc,
                     "distance": float(dist),
@@ -262,17 +294,105 @@ class ForensicRAGEngine:
             )
         return chunks
 
+    def _query_chunks_balanced(
+        self,
+        chat_id: str,
+        query_text: str,
+        active_evidence_ids: Optional[List[str]] = None,
+        per_file_k: int = 3,
+        max_total: int = 12,
+    ) -> List[Dict]:
+        """Retrieve chunks balanced across active evidence files so one file cannot crowd out another."""
+        clean_ids: List[str] = []
+        seen_eids = set()
+        for eid in active_evidence_ids or []:
+            val = (eid or "").strip()
+            if val and val not in seen_eids:
+                seen_eids.add(val)
+                clean_ids.append(val)
+
+        # When no active_evidence_ids are explicitly sent, discover all distinct evidence_ids in chat
+        if not clean_ids:
+            all_meta = self._collection.get(where={"chat_id": chat_id}, include=["metadatas"])
+            for meta in all_meta.get("metadatas") or []:
+                eid = str((meta or {}).get("evidence_id", "")).strip()
+                if eid and eid not in seen_eids:
+                    seen_eids.add(eid)
+                    clean_ids.append(eid)
+            clean_ids.sort()
+
+        if not clean_ids:
+            return []
+
+        if len(clean_ids) == 1:
+            return self._query_chunks(
+                chat_id=chat_id,
+                query_text=query_text,
+                top_k=5,
+                active_evidence_ids=clean_ids,
+            )
+
+        # Balanced retrieval: guarantee representation from each active evidence file
+        per_file_best: Dict[str, Dict] = {}
+        combined_by_id: Dict[str, Dict] = {}
+
+        # Also validate the multi-file $and/$in query filter directly
+        overall_matches = self._query_chunks(
+            chat_id=chat_id,
+            query_text=query_text,
+            top_k=max_total,
+            active_evidence_ids=clean_ids,
+        )
+        for item in overall_matches:
+            combined_by_id[item["chunk_id"]] = item
+
+        for eid in clean_ids:
+            matches = self._query_chunks(
+                chat_id=chat_id,
+                query_text=query_text,
+                top_k=per_file_k,
+                active_evidence_ids=[eid],
+            )
+            if matches:
+                per_file_best[eid] = matches[0]
+            for item in matches:
+                combined_by_id[item["chunk_id"]] = item
+
+        # Keep at least the top chunk from every active file, then fill remaining slots by distance
+        selected: Dict[str, Dict] = {}
+        for best in sorted(per_file_best.values(), key=lambda c: c["distance"]):
+            if len(selected) >= max_total:
+                break
+            selected[best["chunk_id"]] = best
+
+        for item in sorted(combined_by_id.values(), key=lambda c: c["distance"]):
+            if len(selected) >= max_total:
+                break
+            selected.setdefault(item["chunk_id"], item)
+
+        return sorted(selected.values(), key=lambda c: c["distance"])
+
     def _select_summary_chunks(self, chat_id: str, topics: List[str]) -> List[Dict]:
-        """Use all chunks if <= 15; otherwise gather top unique chunks per topic."""
+        """Use all chunks if <= 15; otherwise gather top unique chunks per topic + one per file."""
         all_chunks = self._get_all_chat_chunks(chat_id)
         if len(all_chunks) <= 15:
             return all_chunks
 
         selected: Dict[str, Dict] = {}
+        # Guarantee every uploaded file contributes at least its first chunk to the Case Brief
+        seen_eids = set()
+        for chunk in all_chunks:
+            eid = chunk["metadata"].get("evidence_id")
+            if eid and eid not in seen_eids:
+                seen_eids.add(eid)
+                key = chunk.get("chunk_id") or chunk["citation"]
+                selected[key] = chunk
+
         for topic in topics:
             matches = self._query_chunks(chat_id=chat_id, query_text=topic, top_k=4)
             for match in matches:
-                selected[match["citation"]] = match
+                key = match.get("chunk_id") or match["citation"]
+                selected[key] = match
         return list(selected.values())
 
     def ingest_files(
@@ -288,7 +408,7 @@ class ForensicRAGEngine:
         with self._lock:
             metadata = self._load_metadata()
             chat_files = list(metadata.get(chat_id, []))
-            next_index = len(chat_files) + 1
+            next_index = self._next_evidence_index(chat_id, chat_files)
 
             for idx, (file_name, content) in enumerate(uploaded_files):
                 safe_name = Path(file_name).name
@@ -300,6 +420,15 @@ class ForensicRAGEngine:
                 file_type, extracted_text = parse_file_bytes(safe_name, content)
                 evidence_id = f"e{next_index}"
                 next_index += 1
+
+                # Guarantee every uploaded image produces at least one searchable chunk
+                if file_type == "image" and not (extracted_text or "").strip():
+                    extracted_text = (
+                        "VERBATIM VISIBLE TEXT (OCR):\n[No readable text visible]\n\n"
+                        f"FACTUAL VISUAL DESCRIPTION:\nUploaded image evidence '{safe_name}' "
+                        f"(evidence_id: {evidence_id}). No readable text or distinct visual "
+                        "details were extracted."
+                    )
 
                 chunks = chunk_text(extracted_text, chunk_size=200, overlap=30)
                 if chunks:
@@ -397,21 +526,56 @@ class ForensicRAGEngine:
         question: str,
         active_evidence_ids: Optional[List[str]] = None,
     ) -> AskResponse:
-        """Retrieve case chunks + global KB chunks, enforce strict grounding in one LLM call."""
-        retrieved_case = self._query_chunks(
+        """Retrieve balanced case chunks + global KB chunks, enforce strict grounding in one LLM call."""
+        retrieved_case = self._query_chunks_balanced(
             chat_id=chat_id,
             query_text=question,
-            top_k=5,
             active_evidence_ids=active_evidence_ids,
+            per_file_k=3,
+            max_total=12,
         )
+        retrieved_ids = [
+            f"{item.get('chunk_id', item['citation'])}(dist={item['distance']:.3f})"
+            for item in retrieved_case
+        ]
 
         # Layer 1 distance gate for case evidence (strictly isolated to chat_id)
         threshold = self._get_threshold()
         case_chunks: List[Dict] = []
+        best_distance: Optional[float] = None
         if retrieved_case:
             best_distance = min(item["distance"] for item in retrieved_case)
+            # Direct filename or exact evidence_id mention (e.g. "photo_evidence_...jpg" or "e2")
+            q_lower = question.lower()
+            explicitly_referenced = [
+                item
+                for item in retrieved_case
+                if (
+                    (item["metadata"].get("file_name") or "").lower() in q_lower
+                    and bool(item["metadata"].get("file_name"))
+                )
+                or (
+                    bool(item["metadata"].get("evidence_id"))
+                    and bool(
+                        re.search(
+                            rf"\b{re.escape(item['metadata']['evidence_id'].lower())}\b",
+                            q_lower,
+                        )
+                    )
+                )
+            ]
             if best_distance <= threshold:
                 case_chunks = retrieved_case
+            elif explicitly_referenced:
+                logger.info(
+                    "Bypassing Layer 1 distance cutoff for explicitly referenced evidence in chat '%s' "
+                    "(best_distance=%.4f > threshold=%.4f, matched=%s)",
+                    chat_id,
+                    best_distance,
+                    threshold,
+                    [item["citation"] for item in explicitly_referenced],
+                )
+                case_chunks = explicitly_referenced
             else:
                 logger.info(
                     "Case Layer 1 gate filtered out chunks for chat '%s': best_distance=%.4f > threshold=%.4f",
@@ -438,6 +602,15 @@ class ForensicRAGEngine:
 
             answer_type = llm_result.answer_type
             if llm_result.abstained or answer_type == "abstained":
+                logger.info(
+                    "ASK chat_id=%s active_evidence_ids=%s retrieved=%s best_distance=%s "
+                    "threshold=%.4f abstained=True answer_type=abstained",
+                    chat_id,
+                    active_evidence_ids,
+                    retrieved_ids,
+                    f"{best_distance:.4f}" if best_distance is not None else "None",
+                    threshold,
+                )
                 return AskResponse(
                     answer=ABSTENTION_MESSAGE,
                     abstained=True,
@@ -447,6 +620,15 @@ class ForensicRAGEngine:
                 )
 
             if answer_type == "general_forensic":
+                logger.info(
+                    "ASK chat_id=%s active_evidence_ids=%s retrieved=%s best_distance=%s "
+                    "threshold=%.4f abstained=False answer_type=general_forensic",
+                    chat_id,
+                    active_evidence_ids,
+                    retrieved_ids,
+                    f"{best_distance:.4f}" if best_distance is not None else "None",
+                    threshold,
+                )
                 # Keep citations empty for general KB answers so frontend citation chips
                 # never attempt to open forensic_reference.md in the case-evidence drawer
                 return AskResponse(
@@ -457,6 +639,16 @@ class ForensicRAGEngine:
                     answer_type="general_forensic",
                 )
 
+            logger.info(
+                "ASK chat_id=%s active_evidence_ids=%s retrieved=%s best_distance=%s "
+                "threshold=%.4f abstained=False answer_type=case_evidence citations=%s",
+                chat_id,
+                active_evidence_ids,
+                retrieved_ids,
+                f"{best_distance:.4f}" if best_distance is not None else "None",
+                threshold,
+                llm_result.citations,
+            )
             # Grounded case evidence answer
             return AskResponse(
                 answer=llm_result.answer,
@@ -466,7 +658,13 @@ class ForensicRAGEngine:
                 answer_type="case_evidence",
             )
         except Exception as exc:
-            logger.error("LLM Q&A failed for chat '%s': %s", chat_id, exc)
+            logger.error(
+                "ASK FAILED chat_id=%s active_evidence_ids=%s retrieved=%s error=%s",
+                chat_id,
+                active_evidence_ids,
+                retrieved_ids,
+                exc,
+            )
             if not case_chunks:
                 return AskResponse(
                     answer=ABSTENTION_MESSAGE,

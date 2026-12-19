@@ -11,9 +11,14 @@ import io
 import json
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import requests
+from fastapi.testclient import TestClient
 from PIL import Image
+
+import main as backend_main
+from schemas import SummaryOutput
 
 BASE_URL = "http://127.0.0.1:8000"
 SAMPLE_DIR = Path(__file__).parent / "sample_case"
@@ -25,7 +30,220 @@ def print_header(title: str) -> None:
     print("=" * 70)
 
 
-def check_health() -> None:
+def test_non_colliding_evidence_ids_when_metadata_out_of_sync() -> None:
+    """Verify _next_evidence_index checks ChromaDB chunks so IDs never restart at e1."""
+    chat_id = "pytest_desync_ids_case"
+    client = TestClient(backend_main.app)
+    client.delete(f"/chats/{chat_id}")
+    try:
+        backend_main.rag_engine._collection.upsert(
+            ids=[f"{chat_id}::e3::c1"],
+            documents=["Existing chunk for e3"],
+            metadatas=[{
+                "chat_id": chat_id,
+                "evidence_id": "e3",
+                "file_name": "existing.txt",
+                "file_type": "text",
+                "citation": "existing.txt#c1",
+            }],
+        )
+        # Even if metadata.json only lists e1 (or nothing), next ID must be e4
+        assert backend_main.rag_engine._next_evidence_index(chat_id, []) == 4
+        assert backend_main.rag_engine._next_evidence_index(chat_id, [{"evidence_id": "e1"}]) == 4
+    finally:
+        client.delete(f"/chats/{chat_id}")
+
+
+def test_vision_rate_limit_returns_clear_http_error() -> None:
+    """Exhausting 429/503 retries during Vision OCR must return a clear 429/503 JSON error."""
+    import llm_client
+
+    class Fake429(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 240), color=(200, 200, 200)).save(buf, format="JPEG")
+    client = TestClient(backend_main.app)
+
+    with patch("llm_client._generate_with_fallback", side_effect=Fake429("429 quota exceeded")):
+        resp = client.post(
+            "/chats/pytest_429_case/upload",
+            files=[("files", ("photo_429.jpg", buf.getvalue(), "image/jpeg"))],
+        )
+    assert resp.status_code == 429, (resp.status_code, resp.text)
+    assert "temporarily unavailable" in resp.json()["detail"].lower()
+
+
+def test_sequential_camera_images_same_case() -> None:
+    """Regression test: uploading a 2nd camera photo into the same chat must not collide or fail /ask."""
+    chat_id = "pytest_seq_cam_case"
+    photo_1 = "photo_evidence_20261219_220001.jpg"
+    photo_2 = "photo_evidence_20261219_220002.jpg"
+    photo_3 = "photo_evidence_20261219_220003.jpg"
+
+    def make_jpeg_bytes(color: tuple[int, int, int]) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (640, 480), color=color).save(buf, format="JPEG", quality=85)
+        return buf.getvalue()
+
+    def mock_gemini_json(payload: dict) -> MagicMock:
+        m = MagicMock()
+        m.text = json.dumps(payload)
+        return m
+
+    ocr_1 = (
+        "VERBATIM VISIBLE TEXT (OCR):\n"
+        "BADGE B-402\n"
+        "ROOM B2\n\n"
+        "FACTUAL VISUAL DESCRIPTION:\n"
+        "A white access badge photographed on a dark desk."
+    )
+    ocr_2 = (
+        "VERBATIM VISIBLE TEXT (OCR):\n"
+        "SERIAL USB-9981-XK\n"
+        "CONFISCATED DRIVE\n\n"
+        "FACTUAL VISUAL DESCRIPTION:\n"
+        "A silver USB flash drive with a handwritten yellow evidence tag."
+    )
+
+    client = TestClient(backend_main.app)
+    client.delete(f"/chats/{chat_id}")
+
+    try:
+        # 1. Upload Image 1 -> e1
+        summary_1 = SummaryOutput(
+            key_points=[f"White access badge B-402 photographed [{photo_1}#c1]"],
+            citations=[f"{photo_1}#c1"],
+        )
+        with patch("file_parser.extract_image_facts", return_value=ocr_1), \
+             patch("rag_engine.generate_guided_summary", return_value=summary_1):
+            r_up1 = client.post(
+                f"/chats/{chat_id}/upload",
+                files=[("files", (photo_1, make_jpeg_bytes((240, 240, 245)), "image/jpeg"))],
+            )
+        assert r_up1.status_code == 200, r_up1.text
+        d_up1 = r_up1.json()
+        assert d_up1["files_indexed"][0]["evidence_id"] == "e1", d_up1
+        assert d_up1["files_indexed"][0]["type"] == "image", d_up1
+
+        # 2. Ask about Image 1 with active_evidence_ids=["e1"]
+        with patch("llm_client._generate_with_fallback", return_value=mock_gemini_json({
+            "answer": f"Image 1 shows access badge B-402 [{photo_1}#c1].",
+            "abstained": False,
+            "citations": [f"{photo_1}#c1"],
+            "answer_type": "case_evidence",
+        })):
+            r_ask1 = client.post(
+                f"/chats/{chat_id}/ask",
+                json={"question": "What badge is in the photo?", "active_evidence_ids": ["e1"]},
+            )
+        assert r_ask1.status_code == 200, r_ask1.text
+        assert r_ask1.json()["abstained"] is False
+        assert f"{photo_1}#c1" in r_ask1.json()["citations"]
+
+        # 3. Upload Image 2 into the SAME chat_id -> e2 (must NOT overwrite e1)
+        summary_2 = SummaryOutput(
+            key_points=[
+                f"White access badge B-402 photographed [{photo_1}#c1]",
+                f"Silver USB flash drive USB-9981-XK photographed [{photo_2}#c1]",
+            ],
+            citations=[f"{photo_1}#c1", f"{photo_2}#c1"],
+        )
+        with patch("file_parser.extract_image_facts", return_value=ocr_2), \
+             patch("rag_engine.generate_guided_summary", return_value=summary_2):
+            r_up2 = client.post(
+                f"/chats/{chat_id}/upload",
+                files=[("files", (photo_2, make_jpeg_bytes((220, 230, 210)), "image/jpeg"))],
+            )
+        assert r_up2.status_code == 200, r_up2.text
+        d_up2 = r_up2.json()
+        assert d_up2["files_indexed"][0]["evidence_id"] == "e2", d_up2
+        assert d_up2["chunk_count"] >= 2, d_up2
+
+        # 4. Verify GET /evidence returns both distinct evidence IDs (e1 and e2)
+        ev_resp = client.get(f"/chats/{chat_id}/evidence")
+        assert ev_resp.status_code == 200, ev_resp.text
+        ev_ids = [item["evidence_id"] for item in ev_resp.json()["files"]]
+        assert ev_ids == ["e1", "e2"], f"Expected ['e1', 'e2'], got {ev_ids}"
+
+        # Confirm ChromaDB has distinct non-overwriting chunk IDs for both images
+        stored = backend_main.rag_engine._collection.get(where={"chat_id": chat_id}, include=[])
+        stored_ids = set(stored.get("ids") or [])
+        assert f"{chat_id}::e1::c1" in stored_ids, stored_ids
+        assert f"{chat_id}::e2::c1" in stored_ids, stored_ids
+
+        # 5a. Ask about Image 1 AGAIN with BOTH active IDs (e1 and e2)
+        captured_img1_chunks = []
+
+        def capture_ask_img1(question, chunks, kb_chunks=None):
+            captured_img1_chunks.extend(chunks)
+            from schemas import LLMQAResponse
+            return LLMQAResponse(
+                answer=f"Image 1 shows access badge B-402 [{photo_1}#c1].",
+                abstained=False,
+                citations=[f"{photo_1}#c1"],
+                answer_type="case_evidence",
+            )
+
+        with patch("rag_engine.answer_question_grounded", side_effect=capture_ask_img1):
+            r_ask1_again = client.post(
+                f"/chats/{chat_id}/ask",
+                json={
+                    "question": f"What does {photo_1} show?",
+                    "active_evidence_ids": ["e1", "e2"],
+                },
+            )
+        assert r_ask1_again.status_code == 200, r_ask1_again.text
+        d_ask1_again = r_ask1_again.json()
+        assert d_ask1_again["abstained"] is False, d_ask1_again
+        assert f"{photo_1}#c1" in d_ask1_again["citations"], d_ask1_again
+        retrieved_eids_1 = {c["metadata"]["evidence_id"] for c in captured_img1_chunks}
+        assert "e1" in retrieved_eids_1, f"Image 1 (e1) missing from retrieved chunks: {retrieved_eids_1}"
+
+        # 5b. Ask specifically about Image 2 with BOTH active IDs and confirm e2 is retrieved
+        captured_chunks = []
+
+        def capture_ask(question, chunks, kb_chunks=None):
+            captured_chunks.extend(chunks)
+            from schemas import LLMQAResponse
+            return LLMQAResponse(
+                answer=f"The second photo shows a silver USB flash drive labeled USB-9981-XK [{photo_2}#c1].",
+                abstained=False,
+                citations=[f"{photo_2}#c1"],
+                answer_type="case_evidence",
+            )
+
+        with patch("rag_engine.answer_question_grounded", side_effect=capture_ask):
+            r_ask2 = client.post(
+                f"/chats/{chat_id}/ask",
+                json={
+                    "question": f"What does {photo_2} show?",
+                    "active_evidence_ids": ["e1", "e2"],
+                },
+            )
+        assert r_ask2.status_code == 200, r_ask2.text
+        d_ask2 = r_ask2.json()
+        assert d_ask2["abstained"] is False, d_ask2
+        assert f"{photo_2}#c1" in d_ask2["citations"], d_ask2
+        retrieved_eids = {c["metadata"]["evidence_id"] for c in captured_chunks}
+        assert "e2" in retrieved_eids, f"Image 2 (e2) missing from retrieved chunks: {retrieved_eids}"
+
+        # 6. Upload Image 3 with empty OCR output -> must NOT be silently dropped
+        with patch("file_parser.extract_image_facts", return_value=""), \
+             patch("rag_engine.generate_guided_summary", return_value=summary_2):
+            r_up3 = client.post(
+                f"/chats/{chat_id}/upload",
+                files=[("files", (photo_3, make_jpeg_bytes((15, 15, 15)), "image/jpeg"))],
+            )
+        assert r_up3.status_code == 200, r_up3.text
+        assert r_up3.json()["files_indexed"][0]["evidence_id"] == "e3"
+        assert r_up3.json()["files_indexed"][0]["chunk_count"] >= 1
+    finally:
+        client.delete(f"/chats/{chat_id}")
+
+
+def live_check_health() -> None:
     print_header("Health Check")
     resp = requests.get(f"{BASE_URL}/health", timeout=10)
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
@@ -34,7 +252,7 @@ def check_health() -> None:
     print("PASS:", data)
 
 
-def test_upload_sample_case() -> dict:
+def live_test_upload_sample_case() -> dict:
     print_header("1. Upload sample_case/ to case_1 with summary_focus")
     sample_files = sorted(SAMPLE_DIR.iterdir())
     assert sample_files, f"No files found in {SAMPLE_DIR}"
@@ -82,7 +300,7 @@ def test_upload_sample_case() -> dict:
     return data
 
 
-def test_answerable_question() -> None:
+def live_test_answerable_question() -> None:
     print_header("2. Answerable Question with Citations & Excerpts")
     payload = {
         "question": (
@@ -105,7 +323,7 @@ def test_answerable_question() -> None:
     print("PASS: Answer grounded with citations and excerpts.")
 
 
-def test_unanswerable_trap_question() -> None:
+def live_test_unanswerable_trap_question() -> None:
     print_header("3. Unanswerable Trap Question (Abstention Check)")
     payload = {
         "question": (
@@ -125,7 +343,7 @@ def test_unanswerable_trap_question() -> None:
     print("PASS: Properly abstained on unsupported trap question.")
 
 
-def test_cross_chat_isolation() -> None:
+def live_test_cross_chat_isolation() -> None:
     print_header("4. Cross-Chat Isolation (case_2 vs case_1)")
     ev_resp = requests.get(f"{BASE_URL}/chats/case_2/evidence", timeout=10)
     assert ev_resp.status_code == 200
@@ -147,7 +365,7 @@ def test_cross_chat_isolation() -> None:
     print("PASS: case_2 is strictly isolated from case_1.")
 
 
-def test_camera_photo_upload_and_delete() -> None:
+def live_test_camera_photo_upload_and_delete() -> None:
     print_header("5. Camera JPEG Upload, Active-Evidence Filter & Delete")
     chat_id = "camera_test_case"
     fresh_chat = "fresh_empty_case_check"
@@ -200,12 +418,12 @@ def test_camera_photo_upload_and_delete() -> None:
 
 def main() -> None:
     try:
-        check_health()
-        test_upload_sample_case()
-        test_answerable_question()
-        test_unanswerable_trap_question()
-        test_cross_chat_isolation()
-        test_camera_photo_upload_and_delete()
+        live_check_health()
+        live_test_upload_sample_case()
+        live_test_answerable_question()
+        live_test_unanswerable_trap_question()
+        live_test_cross_chat_isolation()
+        live_test_camera_photo_upload_and_delete()
         print("\nALL TESTS PASSED SUCCESSFULLY.")
     except AssertionError as exc:
         print(f"\nTEST FAILED: {exc}", file=sys.stderr)

@@ -19,6 +19,7 @@ from file_parser import (
     classify_file,
     compute_evidence_fingerprint,
 )
+from llm_client import LLMServiceError
 from rag_engine import ForensicRAGEngine
 from report_generator import build_forensic_report_pdf, safe_report_filename
 from schemas import (
@@ -122,18 +123,22 @@ async def upload_evidence(
         )
     except InvalidUploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LLMServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to ingest evidence files: {exc}",
         ) from exc
 
-    # Update in-memory per-chat report caches (deduplicating safely by file name)
+    # Update in-memory per-chat report caches (keyed by unique evidence_id so uploads always append)
     existing_meta = list(CASE_EVIDENCE_META.get(chat_id, []))
-    meta_by_name = {item["name"]: item for item in existing_meta if "name" in item}
+    meta_by_id = {
+        item["evidence_id"]: item for item in existing_meta if item.get("evidence_id")
+    }
     for ev in response.files_indexed:
-        meta_by_name[ev.name] = ev.model_dump()
-    CASE_EVIDENCE_META[chat_id] = list(meta_by_name.values())
+        meta_by_id[ev.evidence_id] = ev.model_dump()
+    CASE_EVIDENCE_META[chat_id] = list(meta_by_id.values())
 
     CASE_BRIEFS[chat_id] = response.summary.model_dump()
     if summary_focus and summary_focus.strip():

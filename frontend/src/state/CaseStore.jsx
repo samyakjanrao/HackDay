@@ -9,7 +9,20 @@ import {
   CASE_STATUS_MAP,
 } from '../lib/format.js';
 
-const STORAGE_KEY = 'fq:v1';
+const STORAGE_KEY = 'fq:v2';
+const LEGACY_STORAGE_KEYS = ['fq:v1'];
+const LEGACY_SEED_IDS = new Set(['case_101', 'case_102']);
+
+function createEmptyState() {
+  return {
+    order: [],
+    cases: {},
+    activeCaseId: null,
+    drafts: {},
+    scrollPositions: {},
+    briefCollapsed: {},
+  };
+}
 
 function normalizeStatus(status, fallback = 'under_investigation') {
   return CASE_STATUS_MAP[status] ? status : fallback;
@@ -96,28 +109,27 @@ function cloneSeedCases() {
 }
 
 function hydrateState() {
-  const fallback = cloneSeedCases();
+  const empty = createEmptyState();
   try {
+    // Clear legacy cached state so preloaded demo cases never reappear
+    for (const oldKey of LEGACY_STORAGE_KEYS) {
+      window.localStorage.removeItem(oldKey);
+    }
+
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) return empty;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.order) || !parsed.cases) {
-      return fallback;
+      return empty;
     }
 
     const sanitizedCases = {};
-    const validOrder = parsed.order.filter((id) => parsed.cases[id]);
+    const validOrder = parsed.order.filter(
+      (id) => parsed.cases[id] && !LEGACY_SEED_IDS.has(id),
+    );
 
-    // Preserve intentionally empty state (user deleted all cases)
     if (validOrder.length === 0) {
-      return {
-        order: [],
-        cases: {},
-        activeCaseId: null,
-        drafts: {},
-        scrollPositions: {},
-        briefCollapsed: {},
-      };
+      return empty;
     }
 
     for (const id of validOrder) {
@@ -139,7 +151,7 @@ function hydrateState() {
           : {},
     };
   } catch {
-    return fallback;
+    return empty;
   }
 }
 
@@ -324,14 +336,20 @@ function reducer(state, action) {
       const existing = state.cases[action.chatId];
       if (!existing) return state;
       const res = action.payload || {};
-      const indexed = Array.isArray(res.files_indexed) ? res.files_indexed : [];
-      const mergedMap = new Map(existing.files.map((f) => [f.evidence_id, f]));
+      const indexed = (Array.isArray(res.files_indexed) ? res.files_indexed : []).filter(
+        (f) => f && f.evidence_id,
+      );
+      const mergedMap = new Map(
+        existing.files.filter((f) => f && f.evidence_id).map((f) => [f.evidence_id, f]),
+      );
       for (const file of indexed) {
         mergedMap.set(file.evidence_id, { ...mergedMap.get(file.evidence_id), ...file });
       }
       const mergedFiles = Array.from(mergedMap.values());
       const mergedActive = Array.from(
-        new Set([...existing.activeIds, ...indexed.map((f) => f.evidence_id)]),
+        new Set(
+          [...existing.activeIds, ...indexed.map((f) => f.evidence_id)].filter(Boolean),
+        ),
       );
 
       const summary = res.summary
@@ -350,6 +368,7 @@ function reducer(state, action) {
           }
         : existing.brief;
 
+      // Explicitly preserve existing messages & files; expand brief only if no Q&A history yet
       return {
         ...state,
         cases: {
@@ -359,13 +378,16 @@ function reducer(state, action) {
             files: mergedFiles,
             activeIds: mergedActive,
             brief: summary,
+            messages: existing.messages,
             isFresh: false,
             updatedAt: Date.now(),
           },
         },
         briefCollapsed: {
           ...state.briefCollapsed,
-          [action.chatId]: false,
+          [action.chatId]: existing.messages.length > 0
+            ? Boolean(state.briefCollapsed[action.chatId])
+            : false,
         },
       };
     }
@@ -533,7 +555,7 @@ function reducer(state, action) {
 
     case 'RESET_DEMO': {
       resetMockStore();
-      return cloneSeedCases();
+      return createEmptyState();
     }
 
     default:
