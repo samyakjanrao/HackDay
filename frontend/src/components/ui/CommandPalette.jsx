@@ -13,6 +13,7 @@ import {
   Columns2,
   ArrowLeftRight,
   Network,
+  LogOut,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { getCaseStatusMeta } from '../../lib/format.js';
@@ -36,6 +37,7 @@ export default function CommandPalette({
   onSelectCase,
   onToggleFile,
   onJumpToQuestion,
+  onSignOut,
 }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -154,6 +156,18 @@ export default function CommandPalette({
             },
           ]
         : []),
+      ...(onSignOut
+        ? [
+            {
+              id: 'act-sign-out',
+              group: 'Quick Actions',
+              label: 'Sign out',
+              hint: 'End session',
+              Icon: LogOut,
+              run: () => onSignOut(),
+            },
+          ]
+        : []),
     ].filter((item) => matches(`${item.label} ${item.hint}`));
 
     const caseItems = cases
@@ -227,6 +241,7 @@ export default function CommandPalette({
     onSelectCase,
     onToggleFile,
     onJumpToQuestion,
+    onSignOut,
   ]);
 
   const flatItems = useMemo(

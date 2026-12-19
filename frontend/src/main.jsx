@@ -4,13 +4,13 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/source-serif-4';
 import '@fontsource-variable/jetbrains-mono';
 import './index.css';
-import { CaseStoreProvider } from './state/CaseStore.jsx';
+import { AuthProvider } from './state/AuthContext.jsx';
 import App from './App.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <CaseStoreProvider>
+    <AuthProvider>
       <App />
-    </CaseStoreProvider>
+    </AuthProvider>
   </StrictMode>,
 );

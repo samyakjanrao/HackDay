@@ -1,10 +1,35 @@
 import { mockAsk, mockDeleteCase, mockEvidence, mockUpload } from './mockData.js';
+import { getAccessToken } from '../lib/supabase.js';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const ENV_USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const MOCK_STORAGE_KEY = 'fq:mock';
 
+let unauthorizedHandler = null;
+
 export const API_BASE_URL = BASE;
+
+export function registerUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null;
+}
+
+function isProtectedChatPath(path) {
+  return /^\/chats(?:\/|\?|$)/.test(path);
+}
+
+async function getAuthHeaders(extraHeaders = {}) {
+  const token = await getAccessToken();
+  if (!token) {
+    if (unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw new ApiError('Your session expired. Please sign in again.', 401);
+  }
+  return {
+    ...extraHeaders,
+    Authorization: `Bearer ${token}`,
+  };
+}
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
@@ -32,12 +57,30 @@ export function setMockMode(enabled) {
 
 async function request(path, options = {}) {
   const url = `${BASE}${path}`;
+  const protectedPath = isProtectedChatPath(path);
+  let headers = options.headers;
+
+  if (protectedPath) {
+    headers = await getAuthHeaders(options.headers || {});
+  }
+
   let response;
 
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, { ...options, headers });
   } catch {
     throw new ApiError(`Network error — is the backend running at ${BASE}?`, 0);
+  }
+
+  if (protectedPath && response.status === 401) {
+    if (unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw new ApiError('Your session expired. Please sign in again.', 401);
+  }
+
+  if (protectedPath && response.status === 403) {
+    throw new ApiError('Access denied: this case belongs to another investigator account.', 403);
   }
 
   if (!response.ok) {
@@ -76,6 +119,16 @@ async function request(path, options = {}) {
   } catch {
     return text;
   }
+}
+
+/**
+ * 0. GET /health (intentionally unauthenticated)
+ */
+export async function checkHealth() {
+  return request('/health', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
 }
 
 /**
@@ -188,18 +241,30 @@ export async function downloadForensicReport(chatId) {
   }
 
   const url = `${BASE}/chats/${encodeURIComponent(chatId)}/report`;
+  const headers = await getAuthHeaders({ Accept: 'application/pdf' });
   let res;
 
   try {
     res = await fetch(url, {
       method: 'GET',
-      headers: { Accept: 'application/pdf' },
+      headers,
     });
   } catch {
     throw new ApiError(
       `Couldn't reach the backend at ${BASE} to generate the PDF report.`,
       0,
     );
+  }
+
+  if (res.status === 401) {
+    if (unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw new ApiError('Your session expired. Please sign in again.', 401);
+  }
+
+  if (res.status === 403) {
+    throw new ApiError('Access denied: this case belongs to another investigator account.', 403);
   }
 
   if (!res.ok) {

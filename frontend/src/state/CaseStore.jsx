@@ -9,8 +9,13 @@ import {
   CASE_STATUS_MAP,
 } from '../lib/format.js';
 
-const STORAGE_KEY = 'fq:v1';
-const SPLIT_RATIO_KEY = 'fq:splitRatio';
+function getStorageKey(userId) {
+  return userId ? `fq:v1:${userId}` : null;
+}
+
+function getSplitRatioKey(userId) {
+  return userId ? `fq:splitRatio:${userId}` : null;
+}
 
 function clampSplitRatio(val) {
   const num = Number(val);
@@ -18,9 +23,11 @@ function clampSplitRatio(val) {
   return Math.min(0.68, Math.max(0.32, num));
 }
 
-function readStoredSplitRatio() {
+function readStoredSplitRatio(userId) {
+  const key = getSplitRatioKey(userId);
+  if (!key) return 0.52;
   try {
-    const raw = window.localStorage.getItem(SPLIT_RATIO_KEY);
+    const raw = window.localStorage.getItem(key);
     if (raw != null) return clampSplitRatio(raw);
   } catch {
     // Ignore storage errors
@@ -28,9 +35,11 @@ function readStoredSplitRatio() {
   return 0.52;
 }
 
-function writeStoredSplitRatio(ratio) {
+function writeStoredSplitRatio(userId, ratio) {
+  const key = getSplitRatioKey(userId);
+  if (!key) return;
   try {
-    window.localStorage.setItem(SPLIT_RATIO_KEY, String(clampSplitRatio(ratio)));
+    window.localStorage.setItem(key, String(clampSplitRatio(ratio)));
   } catch {
     // Ignore storage errors
   }
@@ -86,7 +95,7 @@ function migrateCase(raw, id) {
   };
 }
 
-function cloneSeedCases() {
+function cloneSeedCases(userId) {
   const byId = {};
   const order = [];
   for (const seed of SEED_CASES) {
@@ -117,11 +126,12 @@ function cloneSeedCases() {
     };
   }
   return {
+    userId: userId || null,
     order,
     cases: byId,
     activeCaseId: order[0] || null,
     splitCaseId: null,
-    splitRatio: readStoredSplitRatio(),
+    splitRatio: readStoredSplitRatio(userId),
     swappedPanes: false,
     drafts: {},
     scrollPositions: {},
@@ -129,10 +139,13 @@ function cloneSeedCases() {
   };
 }
 
-function hydrateState() {
-  const fallback = cloneSeedCases();
+function hydrateState(userId) {
+  const fallback = cloneSeedCases(userId);
+  const storageKey = getStorageKey(userId);
+  if (!storageKey) return fallback;
+
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.order) || !parsed.cases) {
@@ -145,11 +158,12 @@ function hydrateState() {
     // Preserve intentionally empty state (user deleted all cases)
     if (validOrder.length === 0) {
       return {
+        userId: userId || null,
         order: [],
         cases: {},
         activeCaseId: null,
         splitCaseId: null,
-        splitRatio: readStoredSplitRatio(),
+        splitRatio: readStoredSplitRatio(userId),
         swappedPanes: false,
         drafts: {},
         scrollPositions: {},
@@ -171,11 +185,12 @@ function hydrateState() {
       rawSplit && rawSplit !== activeCaseId && sanitizedCases[rawSplit] ? rawSplit : null;
 
     return {
+      userId: userId || null,
       order: validOrder,
       cases: sanitizedCases,
       activeCaseId,
       splitCaseId,
-      splitRatio: readStoredSplitRatio(),
+      splitRatio: readStoredSplitRatio(userId),
       swappedPanes: Boolean(parsed.swappedPanes && splitCaseId),
       drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
       scrollPositions: {},
@@ -241,7 +256,7 @@ function reducer(state, action) {
 
     case 'SET_SPLIT_RATIO': {
       const ratio = clampSplitRatio(action.ratio);
-      writeStoredSplitRatio(ratio);
+      writeStoredSplitRatio(state.userId, ratio);
       return {
         ...state,
         splitRatio: ratio,
@@ -690,7 +705,7 @@ function reducer(state, action) {
 
     case 'RESET_DEMO': {
       resetMockStore();
-      return cloneSeedCases();
+      return cloneSeedCases(state.userId);
     }
 
     default:
@@ -700,10 +715,13 @@ function reducer(state, action) {
 
 const CaseStoreContext = createContext(null);
 
-export function CaseStoreProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, undefined, hydrateState);
+export function CaseStoreProvider({ userId, children }) {
+  const [state, dispatch] = useReducer(reducer, userId, hydrateState);
 
   useEffect(() => {
+    const storageKey = getStorageKey(userId);
+    if (!storageKey) return undefined;
+
     const timer = setTimeout(() => {
       try {
         const snapshot = {
@@ -715,13 +733,14 @@ export function CaseStoreProvider({ children }) {
           drafts: state.drafts,
           briefCollapsed: state.briefCollapsed,
         };
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        window.localStorage.setItem(storageKey, JSON.stringify(snapshot));
       } catch {
         // Ignore quota or privacy-mode storage errors
       }
     }, 300);
     return () => clearTimeout(timer);
   }, [
+    userId,
     state.order,
     state.cases,
     state.activeCaseId,
