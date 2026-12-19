@@ -12,6 +12,7 @@ import {
   Check,
   Columns2,
   ArrowLeftRight,
+  Network,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { getCaseStatusMeta } from '../../lib/format.js';
@@ -27,6 +28,7 @@ export default function CommandPalette({
   onDeleteCurrentCase,
   onToggleSplitView,
   onSwapSplitPanes,
+  onOpenGraph,
   onExportBrief,
   onOpenTimeline,
   onOpenEvidence,
@@ -69,6 +71,18 @@ export default function CommandPalette({
         Icon: Plus,
         run: () => onNewCase(),
       },
+      ...(hasActive
+        ? [
+            {
+              id: 'act-open-graph',
+              group: 'Quick Actions',
+              label: 'Open Evidence Relationship Graph',
+              hint: 'Map entities',
+              Icon: Network,
+              run: () => onOpenGraph?.(),
+            },
+          ]
+        : []),
       {
         id: 'act-toggle-split',
         group: 'Quick Actions',
@@ -205,6 +219,7 @@ export default function CommandPalette({
     onDeleteCurrentCase,
     onToggleSplitView,
     onSwapSplitPanes,
+    onOpenGraph,
     onExportBrief,
     onOpenTimeline,
     onOpenEvidence,
