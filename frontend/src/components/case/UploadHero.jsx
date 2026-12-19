@@ -1,11 +1,11 @@
 import { useState, useRef } from 'react';
-import { Upload } from 'lucide-react';
+import { Upload, Camera } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
 import StagedFiles from './StagedFiles.jsx';
 import { ACCEPT_ATTR, validateEvidenceFile } from '../../lib/format.js';
 
-export default function UploadHero({ onUploadFiles, isUploading }) {
+export default function UploadHero({ onUploadFiles, onOpenCamera, isUploading }) {
   const [staged, setStaged] = useState([]);
   const [focus, setFocus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -89,7 +89,7 @@ export default function UploadHero({ onUploadFiles, isUploading }) {
         Drop .txt, .md, .csv, .pdf, .png or .jpg files. Everything stays isolated to this case.
       </p>
 
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
         <Button
           variant="primary"
           disabled={isUploading}
@@ -97,6 +97,16 @@ export default function UploadHero({ onUploadFiles, isUploading }) {
         >
           Browse files
         </Button>
+        {onOpenCamera && (
+          <Button
+            variant="secondary"
+            disabled={isUploading}
+            onClick={onOpenCamera}
+          >
+            <Camera className="h-4 w-4 text-ink-700" />
+            <span>Take photo</span>
+          </Button>
+        )}
       </div>
 
       {(staged.length > 0 || isUploading) && (

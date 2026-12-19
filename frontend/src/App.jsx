@@ -14,6 +14,7 @@ import Conversation from './components/case/Conversation.jsx';
 import Composer from './components/case/Composer.jsx';
 import NewCaseModal from './components/case/NewCaseModal.jsx';
 import DeleteCaseModal from './components/case/DeleteCaseModal.jsx';
+import CameraUploadModal from './components/case/CameraUploadModal.jsx';
 import PrintBrief from './components/case/PrintBrief.jsx';
 import CommandPalette from './components/ui/CommandPalette.jsx';
 import Toast from './components/ui/Toast.jsx';
@@ -61,6 +62,7 @@ export default function App() {
   const [railOpenMobile, setRailOpenMobile] = useState(false);
 
   const [newCaseOpen, setNewCaseOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [deleteState, setDeleteState] = useState({
     target: null,
@@ -191,7 +193,7 @@ export default function App() {
       }
 
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (newCaseOpen || commandPaletteOpen || deleteState.target) return;
+      if (newCaseOpen || cameraOpen || commandPaletteOpen || deleteState.target) return;
 
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || document.activeElement?.isContentEditable) {
@@ -203,7 +205,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [newCaseOpen, commandPaletteOpen, deleteState.target]);
+  }, [newCaseOpen, cameraOpen, commandPaletteOpen, deleteState.target]);
 
   // Restore scroll position when switching cases
   useEffect(() => {
@@ -363,6 +365,25 @@ export default function App() {
       } finally {
         setUploadingByCase((prev) => ({ ...prev, [chatId]: false }));
       }
+    },
+    [activeCase?.id, dispatch, pushToast],
+  );
+
+  const handleUploadPhoto = useCallback(
+    async (photoFile, summaryFocus) => {
+      const chatId = activeCase?.id;
+      if (!chatId) {
+        throw new Error('No active case selected.');
+      }
+      const res = await uploadEvidence(chatId, [photoFile], summaryFocus);
+      liveSyncedRef.current.add(`${chatId}:live`);
+      dispatch({
+        type: 'APPLY_UPLOAD',
+        chatId,
+        payload: res,
+        summaryFocus,
+      });
+      pushToast('Photo uploaded and indexed.', 'success');
     },
     [activeCase?.id, dispatch, pushToast],
   );
@@ -715,6 +736,7 @@ export default function App() {
                     <UploadHero
                       key={activeCase.id}
                       onUploadFiles={handleUploadFiles}
+                      onOpenCamera={() => setCameraOpen(true)}
                       isUploading={isUploading}
                     />
                   ) : (
@@ -800,6 +822,7 @@ export default function App() {
                   setRightTab('evidence');
                   setRightOpen(true);
                 }}
+                onOpenCamera={() => setCameraOpen(true)}
                 onNotify={pushToast}
               />
             </div>
@@ -863,6 +886,7 @@ export default function App() {
                   })
                 }
                 onUploadFiles={handleUploadFiles}
+                onOpenCamera={() => setCameraOpen(true)}
                 isUploading={isUploading}
               />
             }
@@ -896,6 +920,13 @@ export default function App() {
           existingCases={casesList}
           onClose={() => setNewCaseOpen(false)}
           onCreate={handleCreateCase}
+        />
+
+        <CameraUploadModal
+          isOpen={Boolean(activeCase) && cameraOpen}
+          caseTitle={activeCase?.title}
+          onClose={() => setCameraOpen(false)}
+          onUploadPhoto={handleUploadPhoto}
         />
 
         <DeleteCaseModal
