@@ -255,9 +255,9 @@ def get_evidence(
     chat_id: str,
     current_user: dict = Depends(get_current_user),
 ) -> EvidenceListResponse:
-    """List all evidence files indexed under a specific owned chat_id."""
+    """List evidence files for a case; auto-claims uninitialized Supabase cases for current user."""
     user_id = current_user["user_id"]
-    assert_case_owner(chat_id, user_id, create_if_missing=False)
+    assert_case_owner(chat_id, user_id, create_if_missing=True)
     return EvidenceListResponse(files=rag_engine.list_evidence(chat_id, user_id=user_id))
 
 
@@ -267,9 +267,9 @@ def ask_evidence(
     request: AskRequest,
     current_user: dict = Depends(get_current_user),
 ) -> AskResponse:
-    """Answer a question strictly from this user's owned chat evidence."""
+    """Answer a question strictly from this user's owned case (or general forensic KB if empty)."""
     user_id = current_user["user_id"]
-    assert_case_owner(chat_id, user_id, create_if_missing=False)
+    assert_case_owner(chat_id, user_id, create_if_missing=True)
 
     question = request.question.strip()
     if not question:
@@ -374,12 +374,18 @@ def delete_chat(
     chat_id: str,
     current_user: dict = Depends(get_current_user),
 ) -> DeleteChatResponse:
-    """Delete all evidence, ownership record, and cached state for an owned chat_id."""
+    """Delete an owned case (returns 200 idempotently if uninitialized; 403 if owned by another user)."""
     user_id = current_user["user_id"]
-    assert_case_owner(chat_id, user_id, create_if_missing=False)
+    owner = get_case_owner(chat_id)
+    if owner is not None and owner != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: you do not have access to this case.",
+        )
 
     rag_engine.delete_chat(chat_id, user_id=user_id)
-    delete_case_owner(chat_id)
+    if owner == user_id:
+        delete_case_owner(chat_id)
     CASE_EVIDENCE_META.pop(chat_id, None)
     CASE_BRIEFS.pop(chat_id, None)
     CASE_QA_HISTORY.pop(chat_id, None)

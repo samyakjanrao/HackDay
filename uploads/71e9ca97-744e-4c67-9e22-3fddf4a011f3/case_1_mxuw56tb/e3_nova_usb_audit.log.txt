@@ -1,0 +1,6 @@
+2026-12-10T23:26:14Z LAB-BENCH-04 kernel: usb 2-1: new SuperSpeed USB device detected, vendor=SanDisk, serial=SD-99418-XK
+2026-12-10T23:27:02Z LAB-BENCH-04 auth[4112]: local login succeeded for user akulkarni on tty2
+2026-12-10T23:31:45Z LAB-BENCH-04 file-audit[4190]: COPY src=/opt/nova/firmware/nova_x_v2.bin dst=/media/usb/nova_x_v2.bin size=1.8GB status=OK
+2026-12-10T23:34:19Z LAB-BENCH-04 file-audit[4201]: DELETE src=/opt/nova/firmware/nova_x_v2.bin status=BLOCKED (read-only mount)
+2026-12-10T23:36:50Z LAB-BENCH-04 kernel: usb 2-1: USB disconnect, serial=SD-99418-XK
+2026-12-10T23:37:01Z LAB-BENCH-04 auth[4215]: session closed for user akulkarni on tty2

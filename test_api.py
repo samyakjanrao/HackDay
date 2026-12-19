@@ -127,6 +127,62 @@ def test_jwt_verification_legacy_hs256_and_expired() -> None:
         assert r_bad.status_code == 401
 
 
+def test_uninitialized_case_auto_claims_and_isolates() -> None:
+    """New Supabase cases with 0 uploaded files must return 200 (not 404) and still block User B."""
+    chat_evidence_only = "pytest_empty_supa_ev"
+    chat_ask_only = "pytest_empty_supa_ask"
+    client = TestClient(backend_main.app)
+
+    try:
+        # 1. GET /evidence on brand-new chat_id returns 200 {"files": []} and claims ownership
+        with as_user(USER_A):
+            r_ev = client.get(f"/chats/{chat_evidence_only}/evidence")
+            assert r_ev.status_code == 200, r_ev.text
+            assert r_ev.json() == {"files": []}, r_ev.json()
+
+        # 2. POST /ask on brand-new chat_id with 0 files returns 200 (not 404)
+        from schemas import LLMQAResponse
+        with as_user(USER_A), patch(
+            "rag_engine.answer_question_grounded",
+            return_value=LLMQAResponse(
+                answer="General Forensic Knowledge: Chain of custody tracks evidence handoffs.",
+                abstained=False,
+                citations=[],
+                answer_type="general_forensic",
+            ),
+        ):
+            r_ask = client.post(
+                f"/chats/{chat_ask_only}/ask",
+                json={"question": "What is chain of custody?", "active_evidence_ids": []},
+            )
+            assert r_ask.status_code == 200, r_ask.text
+            assert r_ask.json()["answer_type"] == "general_forensic"
+
+        # 3. User B is STILL blocked (403) on both newly claimed cases
+        with as_user(USER_B):
+            assert client.get(f"/chats/{chat_evidence_only}/evidence").status_code == 403
+            assert client.post(
+                f"/chats/{chat_evidence_only}/ask",
+                json={"question": "Who owns this?"},
+            ).status_code == 403
+            assert client.get(f"/chats/{chat_ask_only}/evidence").status_code == 403
+            assert client.post(
+                f"/chats/{chat_ask_only}/ask",
+                json={"question": "Who owns this?"},
+            ).status_code == 403
+            assert client.delete(f"/chats/{chat_ask_only}").status_code == 403
+
+        # 4. DELETE on an uninitialized, unowned case returns 200 cleanly (not 404)
+        with as_user(USER_A):
+            r_del_empty = client.delete("/chats/pytest_never_uploaded_anywhere")
+            assert r_del_empty.status_code == 200, r_del_empty.text
+            assert r_del_empty.json()["deleted"] is True
+    finally:
+        with as_user(USER_A):
+            client.delete(f"/chats/{chat_evidence_only}")
+            client.delete(f"/chats/{chat_ask_only}")
+
+
 def test_cross_user_case_isolation() -> None:
     """User B must be blocked (403) from User A's case and never retrieve User A's chunks."""
     chat_id = "pytest_case_iso"

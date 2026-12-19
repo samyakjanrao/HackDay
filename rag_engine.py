@@ -29,10 +29,11 @@ COLLECTION_NAME = "forensic_evidence"
 KB_COLLECTION_NAME = "forensic_reference_kb"
 KB_FILE_PATH = Path(__file__).parent / "knowledge_base" / "forensic_reference.md"
 KB_META_FILE = DB_DIR / "forensic_kb_meta.json"
+# ChromaDB's default collection metric is squared L2 distance (not cosine) with
+# all-MiniLM-L6-v2. Empirically on nova_* text logs and camera OCR chunks, valid
+# forensic queries commonly land in 1.0-1.72 while unrelated trivia lands >1.79.
+DEFAULT_ABSTENTION_DISTANCE_THRESHOLD = 1.75
 KB_DISTANCE_THRESHOLD = 1.45
-# MiniLM L2 distance for generic visual questions ("What is in this image?",
-# "Describe this photo") against structured OCR+description chunks commonly
-# lands in 1.25-1.65; allow them to reach Layer 2 grounding verification.
 IMAGE_VISUAL_DISTANCE_CEILING = 1.75
 VISUAL_QUESTION_RE = re.compile(
     r"\b(image|images|photo|photos|picture|pictures|pic|snapshot|screenshot|"
@@ -172,11 +173,14 @@ class ForensicRAGEngine:
         return chunks
 
     def _get_threshold(self) -> float:
-        raw = os.getenv("ABSTENTION_DISTANCE_THRESHOLD", "1.25")
+        raw = os.getenv(
+            "ABSTENTION_DISTANCE_THRESHOLD",
+            str(DEFAULT_ABSTENTION_DISTANCE_THRESHOLD),
+        )
         try:
             return float(raw)
         except ValueError:
-            return 1.25
+            return DEFAULT_ABSTENTION_DISTANCE_THRESHOLD
 
     def _load_metadata(self) -> Dict[str, List[Dict]]:
         if not METADATA_FILE.exists():

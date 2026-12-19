@@ -158,16 +158,24 @@ export async function uploadEvidence(chatId, files, summaryFocus = '') {
 
 /**
  * 2. GET /chats/{chat_id}/evidence
+ * Safely treats 404 (brand-new / Supabase-hydrated case with no backend uploads yet) as empty list.
  */
 export async function getEvidence(chatId) {
   if (getMockMode()) {
     return mockEvidence(chatId);
   }
 
-  return request(`/chats/${encodeURIComponent(chatId)}/evidence`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
+  try {
+    return await request(`/chats/${encodeURIComponent(chatId)}/evidence`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return { files: [] };
+    }
+    throw err;
+  }
 }
 
 /**

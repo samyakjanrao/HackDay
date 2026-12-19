@@ -1,5 +1,21 @@
-import { createContext, useContext, useEffect, useReducer } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { SEED_CASES, resetMockStore } from '../services/mockData.js';
+import { getEvidence } from '../services/api.js';
+import {
+  deleteCaseRecord,
+  fetchUserCasesAndMessages,
+  insertMessageRecord,
+  upsertCaseRecord,
+} from '../services/casePersistence.js';
+import { isSupabaseConfigured } from '../lib/supabase.js';
 import {
   buildCaseIdFromNumber,
   formatCaseTitle,
@@ -222,8 +238,154 @@ function hydrateState(userId) {
   }
 }
 
+function reconstructTurnsFromRows(rows = []) {
+  const turns = [];
+  const pendingByMessageId = new Map();
+  const pendingQueue = [];
+
+  for (const row of rows) {
+    if (!row) continue;
+    const role = String(row.role || '').toLowerCase();
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const msgKey = meta.message_id || null;
+    const createdMs = row.created_at ? Date.parse(row.created_at) : NaN;
+    const askedAt = Number.isFinite(meta.asked_at)
+      ? meta.asked_at
+      : Number.isFinite(createdMs)
+        ? createdMs
+        : Date.now();
+
+    if (role === 'user') {
+      const turn = {
+        id: msgKey || `sb_${row.id || `${askedAt}_${turns.length}`}`,
+        question: typeof row.content === 'string' ? row.content : '',
+        status: 'error',
+        answer: '',
+        abstained: false,
+        answer_type: null,
+        citations: [],
+        excerpts: [],
+        scopeIds: Array.isArray(meta.scope_ids) ? meta.scope_ids : [],
+        askedAt,
+        pinned: false,
+        error: 'No response recorded.',
+      };
+      turns.push(turn);
+      if (msgKey) pendingByMessageId.set(msgKey, turn);
+      pendingQueue.push(turn);
+    } else if (role === 'assistant') {
+      let target = msgKey ? pendingByMessageId.get(msgKey) : null;
+      if (!target && pendingQueue.length > 0) {
+        target = pendingQueue.shift();
+      }
+      const answer = typeof row.content === 'string' ? row.content : '';
+      const abstained = Boolean(meta.abstained);
+      const citations = Array.isArray(meta.citations) ? meta.citations : [];
+      const excerpts = Array.isArray(meta.excerpts) ? meta.excerpts : [];
+      const answerType = meta.answer_type || null;
+
+      if (target) {
+        target.status = 'done';
+        target.answer = answer;
+        target.abstained = abstained;
+        target.answer_type = answerType;
+        target.citations = citations;
+        target.excerpts = excerpts;
+        target.error = null;
+        if (Array.isArray(meta.scope_ids) && meta.scope_ids.length > 0) {
+          target.scopeIds = meta.scope_ids;
+        }
+        if (msgKey) pendingByMessageId.delete(msgKey);
+        const qIdx = pendingQueue.indexOf(target);
+        if (qIdx !== -1) pendingQueue.splice(qIdx, 1);
+      } else {
+        turns.push({
+          id: msgKey || `sb_${row.id || `${askedAt}_${turns.length}`}`,
+          question: typeof meta.question === 'string' ? meta.question : 'Previous question',
+          status: 'done',
+          answer,
+          abstained,
+          answer_type: answerType,
+          citations,
+          excerpts,
+          scopeIds: Array.isArray(meta.scope_ids) ? meta.scope_ids : [],
+          askedAt,
+          pinned: false,
+          error: null,
+        });
+      }
+    }
+  }
+
+  return turns;
+}
+
 function reducer(state, action) {
   switch (action.type) {
+    case 'HYDRATE_REMOTE_STATE': {
+      const remoteOrder = Array.isArray(action.order) ? action.order : [];
+      const remoteCases = action.cases && typeof action.cases === 'object' ? action.cases : {};
+
+      const mergedCases = {};
+      const validOrder = [];
+
+      for (const id of remoteOrder) {
+        const remote = remoteCases[id];
+        if (!remote) continue;
+        const local = state.cases[id];
+        const remoteFiles = Array.isArray(remote.files) ? remote.files : null;
+        const files = remoteFiles !== null ? remoteFiles : local?.files || [];
+        const fileIdSet = new Set(files.map((f) => f.evidence_id).filter(Boolean));
+        let activeIds;
+        if (Array.isArray(local?.activeIds) && local.activeIds.length > 0) {
+          activeIds = local.activeIds.filter((eid) => fileIdSet.has(eid));
+          // Activate any newly discovered remote evidence files
+          for (const eid of fileIdSet) {
+            if (!local.files?.some((lf) => lf.evidence_id === eid) && !activeIds.includes(eid)) {
+              activeIds.push(eid);
+            }
+          }
+        } else {
+          activeIds = Array.from(fileIdSet);
+        }
+
+        const remoteMessages = Array.isArray(remote.messages) ? remote.messages : [];
+        const localMessages = Array.isArray(local?.messages) ? local.messages : [];
+        const messages = remoteMessages.length > 0 ? remoteMessages : localMessages;
+
+        mergedCases[id] = {
+          ...remote,
+          isPinned: Boolean(local?.isPinned),
+          brief: remote.brief || local?.brief || null,
+          files,
+          activeIds,
+          messages,
+          isFresh: files.length === 0 && messages.length === 0 && !(remote.brief || local?.brief),
+        };
+        validOrder.push(id);
+      }
+
+      const nextActiveId =
+        state.activeCaseId && mergedCases[state.activeCaseId]
+          ? state.activeCaseId
+          : validOrder[0] || null;
+      const nextSplitId =
+        state.splitCaseId &&
+        state.splitCaseId !== nextActiveId &&
+        mergedCases[state.splitCaseId]
+          ? state.splitCaseId
+          : null;
+
+      return {
+        ...state,
+        order: validOrder,
+        cases: mergedCases,
+        activeCaseId: nextActiveId,
+        splitCaseId: nextSplitId,
+        swappedPanes: Boolean(state.swappedPanes && nextSplitId),
+      };
+    }
+
     case 'SELECT_CASE': {
       if (!state.cases[action.chatId]) return state;
       if (action.chatId === state.activeCaseId) return state;
@@ -744,11 +906,106 @@ function reducer(state, action) {
 const CaseStoreContext = createContext(null);
 
 export function CaseStoreProvider({ userId, children }) {
-  const [state, dispatch] = useReducer(reducer, userId, hydrateState);
+  const [state, rawDispatch] = useReducer(reducer, userId, hydrateState);
+  const [hydratedUserId, setHydratedUserId] = useState(
+    () => (!isSupabaseConfigured || !userId ? userId || null : null),
+  );
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
+  // Hydrate cases, chat history, and backend evidence list from Supabase when userId becomes active
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured) {
+      setHydratedUserId(userId || null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setHydratedUserId(null);
+
+    (async () => {
+      try {
+        const remoteData = await fetchUserCasesAndMessages(userId);
+        if (cancelled || !remoteData) return;
+
+        const { cases: caseRows, messagesByChatId } = remoteData;
+        const remoteOrder = [];
+        const remoteCases = {};
+
+        for (const row of caseRows) {
+          const chatId = row?.chat_id;
+          if (!chatId || LEGACY_SEED_IDS.has(chatId)) continue;
+
+          const parsedTitle = parseLegacyCaseTitle(row.title, chatId);
+          const caseNumber = normalizeCaseNumber(row.case_number ?? parsedTitle.caseNumber);
+          const caseName = normalizeCaseName(parsedTitle.caseName) || 'Untitled';
+          const status = normalizeStatus(row.status);
+          const parsedUpdated = row.updated_at ? Date.parse(row.updated_at) : NaN;
+          const updatedAt = Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now();
+          const reconstructedMessages = reconstructTurnsFromRows(messagesByChatId[chatId] || []);
+
+          remoteOrder.push(chatId);
+          remoteCases[chatId] = {
+            id: chatId,
+            caseNumber,
+            caseName,
+            title: row.title || formatCaseTitle(caseNumber, caseName),
+            status,
+            isPinned: false,
+            updatedAt,
+            files: null, // Populated from authenticated GET /chats/{chat_id}/evidence below
+            activeIds: [],
+            brief: null,
+            messages: reconstructedMessages,
+            isFresh: reconstructedMessages.length === 0,
+          };
+        }
+
+        // Fetch uploaded evidence lists for each cloud-synced case in parallel
+        if (remoteOrder.length > 0) {
+          const evResults = await Promise.allSettled(
+            remoteOrder.map((chatId) => getEvidence(chatId)),
+          );
+          if (cancelled) return;
+          evResults.forEach((result, idx) => {
+            const chatId = remoteOrder[idx];
+            if (result.status === 'fulfilled' && Array.isArray(result.value?.files)) {
+              remoteCases[chatId].files = result.value.files;
+              remoteCases[chatId].activeIds = result.value.files
+                .map((f) => f.evidence_id)
+                .filter(Boolean);
+              if (result.value.files.length > 0) {
+                remoteCases[chatId].isFresh = false;
+              }
+            }
+          });
+        }
+
+        if (!cancelled) {
+          rawDispatch({
+            type: 'HYDRATE_REMOTE_STATE',
+            order: remoteOrder,
+            cases: remoteCases,
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setHydratedUserId(userId);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const isHydrated = hydratedUserId === (userId || null);
+
+  // Guarded localStorage persistence: never overwrite cache before hydration completes
   useEffect(() => {
     const storageKey = getStorageKey(userId);
-    if (!storageKey) return undefined;
+    if (!storageKey || !isHydrated) return undefined;
 
     const timer = setTimeout(() => {
       try {
@@ -769,6 +1026,7 @@ export function CaseStoreProvider({ userId, children }) {
     return () => clearTimeout(timer);
   }, [
     userId,
+    isHydrated,
     state.order,
     state.cases,
     state.activeCaseId,
@@ -778,8 +1036,123 @@ export function CaseStoreProvider({ userId, children }) {
     state.briefCollapsed,
   ]);
 
+  // Wrap dispatch to fire-and-forget Supabase Postgres mutations once per user action
+  const dispatch = useCallback(
+    (action) => {
+      if (!action || typeof action !== 'object') return;
+      const current = stateRef.current;
+
+      if (action.type === 'CREATE_CASE') {
+        const caseNumber = normalizeCaseNumber(action.caseNumber);
+        const caseName = normalizeCaseName(action.caseName);
+        if (!caseNumber || !caseName) return;
+
+        let resolvedId = action.id || buildCaseIdFromNumber(caseNumber);
+        if (current.cases[resolvedId]) {
+          resolvedId = `${resolvedId}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+        const status = normalizeStatus(action.status, 'under_investigation');
+        const nextAction = { ...action, id: resolvedId, caseNumber, caseName, status };
+        rawDispatch(nextAction);
+
+        if (userId) {
+          upsertCaseRecord(userId, {
+            chat_id: resolvedId,
+            title: formatCaseTitle(caseNumber, caseName),
+            case_number: caseNumber,
+            status,
+          });
+        }
+        return;
+      }
+
+      rawDispatch(action);
+
+      if (!userId) return;
+
+      if (action.type === 'RENAME_CASE') {
+        const existing = current.cases[action.chatId];
+        const nextName = normalizeCaseName(action.caseName ?? action.title);
+        if (!existing || !nextName) return;
+        const lower = nextName.toLowerCase();
+        const hasDuplicate = current.order.some(
+          (id) =>
+            id !== action.chatId &&
+            normalizeCaseName(current.cases[id]?.caseName).toLowerCase() === lower,
+        );
+        if (hasDuplicate) return;
+        upsertCaseRecord(userId, {
+          chat_id: action.chatId,
+          title: formatCaseTitle(existing.caseNumber, nextName),
+          case_number: existing.caseNumber,
+          status: existing.status,
+        });
+      } else if (action.type === 'SET_CASE_STATUS') {
+        const existing = current.cases[action.chatId];
+        if (!existing || !CASE_STATUS_MAP[action.status]) return;
+        upsertCaseRecord(userId, {
+          chat_id: action.chatId,
+          title: existing.title,
+          case_number: existing.caseNumber,
+          status: action.status,
+        });
+      } else if (action.type === 'DELETE_CASE') {
+        if (!current.cases[action.chatId]) return;
+        deleteCaseRecord(userId, action.chatId);
+      } else if (action.type === 'APPLY_UPLOAD') {
+        const existing = current.cases[action.chatId];
+        if (!existing) return;
+        upsertCaseRecord(userId, {
+          chat_id: action.chatId,
+          title: existing.title,
+          case_number: existing.caseNumber,
+          status: existing.status,
+        });
+      } else if (action.type === 'FINISH_ASK') {
+        const existing = current.cases[action.chatId];
+        const msg = existing?.messages?.find((m) => m.id === action.messageId);
+        if (!existing || !msg) return;
+        const res = action.payload || {};
+        const scopeIds = Array.isArray(msg.scopeIds) ? msg.scopeIds : [];
+        const askedAt = msg.askedAt || Date.now();
+
+        insertMessageRecord(userId, action.chatId, {
+          role: 'user',
+          content: msg.question,
+          metadata: {
+            message_id: msg.id,
+            scope_ids: scopeIds,
+            asked_at: askedAt,
+          },
+        }).then(() => {
+          insertMessageRecord(userId, action.chatId, {
+            role: 'assistant',
+            content: typeof res.answer === 'string' ? res.answer : '',
+            metadata: {
+              message_id: msg.id,
+              abstained: Boolean(res.abstained),
+              answer_type: res.answer_type || null,
+              citations: Array.isArray(res.citations) ? res.citations : [],
+              excerpts: Array.isArray(res.excerpts) ? res.excerpts : [],
+              scope_ids: scopeIds,
+              asked_at: askedAt,
+            },
+          });
+        });
+
+        upsertCaseRecord(userId, {
+          chat_id: action.chatId,
+          title: existing.title,
+          case_number: existing.caseNumber,
+          status: existing.status,
+        });
+      }
+    },
+    [userId],
+  );
+
   return (
-    <CaseStoreContext.Provider value={{ state, dispatch }}>
+    <CaseStoreContext.Provider value={{ state, dispatch, isHydrated }}>
       {children}
     </CaseStoreContext.Provider>
   );

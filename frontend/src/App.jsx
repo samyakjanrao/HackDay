@@ -130,6 +130,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
   const liveSyncedRef = useRef(new Set());
   const toastTimersRef = useRef(new Map());
   const audioUrlsRef = useRef(new Map());
+  const askInFlightRef = useRef(new Set());
   const appMountedRef = useRef(true);
 
   const activeCase = state.activeCaseId ? state.cases[state.activeCaseId] || null : null;
@@ -553,6 +554,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
 
   const runAsk = useCallback(
     async (chatId, question, scopeIds, messageId, { speak = false } = {}) => {
+      askInFlightRef.current.add(chatId);
       try {
         const payload = await askQuestion(chatId, question, scopeIds);
         dispatch({
@@ -581,6 +583,8 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
           messageId,
           error: err?.message || 'Unexpected error querying backend.',
         });
+      } finally {
+        askInFlightRef.current.delete(chatId);
       }
     },
     [dispatch, triggerSpeak],
@@ -591,10 +595,13 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
       const targetCase = state.cases[chatId];
       const question = (rawQuestion || '').trim();
       if (!targetCase || !question) return;
+      // Synchronous lock prevents duplicate concurrent POST /ask submits before React re-renders
+      if (askInFlightRef.current.has(chatId)) return;
       const isInFlight = targetCase.messages.some(
         (m) => m.kind !== 'cross_case_reference' && m.status === 'loading',
       );
       if (isInFlight) return;
+      askInFlightRef.current.add(chatId);
 
       const messageId = createId('msg');
       const validFileIds = new Set(targetCase.files.map((f) => f.evidence_id).filter(Boolean));

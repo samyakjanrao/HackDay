@@ -1,0 +1,9 @@
+timestamp,badge_id,person_name,role,location,event,result
+2026-12-10T17:50:12Z,N-104,Aarav Kulkarni,R&D Lead,Main Gate,ENTRY,GRANTED
+2026-12-10T20:15:40Z,N-104,Aarav Kulkarni,R&D Lead,Main Gate,EXIT,GRANTED
+2026-12-10T21:00:05Z,N-308,Meera Joshi,Night Security,Main Gate,ENTRY,GRANTED
+2026-12-10T23:12:18Z,N-221,Rohan Deshmukh,HVAC Vendor,Loading Dock,ENTRY,GRANTED
+2026-12-10T23:24:51Z,N-104,Aarav Kulkarni,R&D Lead,Prototype Vault B,ENTRY,GRANTED
+2026-12-10T23:39:04Z,N-104,Aarav Kulkarni,R&D Lead,Prototype Vault B,EXIT,GRANTED
+2026-12-10T23:44:22Z,N-221,Rohan Deshmukh,HVAC Vendor,Loading Dock,EXIT,GRANTED
+2026-12-10T23:55:10Z,N-308,Meera Joshi,Night Security,Prototype Vault B,ENTRY,GRANTED

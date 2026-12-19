@@ -163,15 +163,14 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    const activeUserId = sessionRef.current?.user?.id;
-    clearUserLocalCaches(activeUserId);
+    // Preserve fq:v2:${userId} in localStorage for fast re-login; clear in-memory session only
     setAuthNotice(null);
     setSession(null);
     if (supabase) {
       try {
         await supabase.auth.signOut();
       } catch {
-        // Local session and caches are already cleared
+        // Local session is already cleared
       }
     }
   }, []);
@@ -180,8 +179,7 @@ export function AuthProvider({ children }) {
     if (unauthorizedInFlightRef.current) return;
     unauthorizedInFlightRef.current = true;
 
-    const activeUserId = sessionRef.current?.user?.id;
-    clearUserLocalCaches(activeUserId);
+    // Preserve fq:v2:${userId} in localStorage for fast re-login; clear in-memory session only
     setAuthNotice('Your session expired. Please sign in again.');
     setSession(null);
 

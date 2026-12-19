@@ -1,0 +1,9 @@
+# Team Chat Export — Channel: #lab-facility
+Exported: 2026-12-11T07:15:00Z
+Participants: Aarav Kulkarni (akulkarni), Rohan Deshmukh (rdeshmukh)
+
+[2026-12-10T19:40:10Z] rdeshmukh: Hey Aarav, AC unit 2 outside Prototype Vault B is leaking again. Can I come by tonight to replace the drain valve?
+[2026-12-10T19:42:03Z] akulkarni: Sure, come in through the Loading Dock. Do NOT open the Prototype Vault B cabinet though—the Nova-X firmware build is staged on the test bench.
+[2026-12-10T19:44:29Z] rdeshmukh: Got it. Where's the spare access card for the outer corridor panel?
+[2026-12-10T19:46:11Z] akulkarni: I left my spare badge N-104 in the Security Desk Keybox #3. Return it to Meera before you leave.
+[2026-12-10T19:47:05Z] rdeshmukh: Will do. I'll be in and out in 30 minutes.
