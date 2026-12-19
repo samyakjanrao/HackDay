@@ -75,6 +75,88 @@ def test_vision_rate_limit_returns_clear_http_error() -> None:
     assert "temporarily unavailable" in resp.json()["detail"].lower()
 
 
+def test_single_image_visual_question_grounded() -> None:
+    """Generic visual questions about an uploaded PNG must reach Layer 2 and return a cited answer."""
+    chat_id = "pytest_single_png_visual"
+    photo_name = "security_desk_snapshot.png"
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 480), color=(235, 232, 225)).save(buf, format="PNG")
+    client = TestClient(backend_main.app)
+    client.delete(f"/chats/{chat_id}")
+
+    ocr_text = (
+        "VERBATIM VISIBLE TEXT (OCR):\n"
+        "VISITOR PASS #77\n"
+        "LOBBY CHECKPOINT\n\n"
+        "FACTUAL VISUAL DESCRIPTION:\n"
+        "A person in a dark blue jacket standing behind a wooden lobby desk "
+        "near a glass entrance door."
+    )
+    fake_summary = SummaryOutput(
+        key_points=[f"Visitor pass #77 photographed at lobby desk [{photo_name}#c1]"],
+        citations=[f"{photo_name}#c1"],
+    )
+
+    try:
+        with patch("file_parser.extract_image_facts", return_value=ocr_text), \
+             patch("rag_engine.generate_guided_summary", return_value=fake_summary):
+            up = client.post(
+                f"/chats/{chat_id}/upload",
+                files=[("files", (photo_name, buf.getvalue(), "image/png"))],
+            )
+        assert up.status_code == 200, up.text
+        up_file = up.json()["files_indexed"][0]
+        assert up_file["evidence_id"] == "e1"
+        assert up_file["type"] == "image"
+        assert up_file["filename"] == photo_name
+        assert up_file["chunks_indexed"] > 0
+
+        # Ask a generic visual question (in real embeddings these often exceed L2 distance 1.25)
+        captured_chunks = []
+
+        def fake_grounded(question, chunks, kb_chunks=None):
+            captured_chunks.extend(chunks)
+            from schemas import LLMQAResponse
+            return LLMQAResponse(
+                answer=f"The picture shows a person in a dark blue jacket at a wooden lobby desk [{photo_name}#c1].",
+                abstained=False,
+                citations=[f"{photo_name}#c1"],
+                answer_type="case_evidence",
+            )
+
+        with patch("rag_engine.answer_question_grounded", side_effect=fake_grounded):
+            ask_resp = client.post(
+                f"/chats/{chat_id}/ask",
+                json={"question": "Who is in the picture?", "active_evidence_ids": ["e1"]},
+            )
+        assert ask_resp.status_code == 200, ask_resp.text
+        ask_data = ask_resp.json()
+        assert ask_data["abstained"] is False, ask_data
+        assert len(ask_data["answer"]) > 0
+        assert f"{photo_name}#c1" in ask_data["citations"]
+        assert len(captured_chunks) >= 1, "Image chunk must reach Layer 2 LLM grounding check"
+
+        # Unrelated trap question must still abstain cleanly
+        from schemas import LLMQAResponse
+        with patch("rag_engine.answer_question_grounded", return_value=LLMQAResponse(
+            answer="Insufficient evidence in the uploaded case files to answer this question.",
+            abstained=True,
+            citations=[],
+            answer_type="abstained",
+        )):
+            trap_resp = client.post(
+                f"/chats/{chat_id}/ask",
+                json={
+                    "question": "What is the buyer's offshore bank account number?",
+                    "active_evidence_ids": ["e1"],
+                },
+            )
+        assert trap_resp.status_code == 200
+        assert trap_resp.json()["abstained"] is True
+    finally:
+        client.delete(f"/chats/{chat_id}")
+
+
 def test_sequential_camera_images_same_case() -> None:
     """Regression test: uploading a 2nd camera photo into the same chat must not collide or fail /ask."""
     chat_id = "pytest_seq_cam_case"

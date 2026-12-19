@@ -12,12 +12,40 @@ import {
 const STORAGE_KEY = 'fq:v2';
 const LEGACY_STORAGE_KEYS = ['fq:v1'];
 const LEGACY_SEED_IDS = new Set(['case_101', 'case_102']);
+const SPLIT_RATIO_KEY = 'fq:splitRatio';
+
+function clampSplitRatio(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0.52;
+  return Math.min(0.68, Math.max(0.32, num));
+}
+
+function readStoredSplitRatio() {
+  try {
+    const raw = window.localStorage.getItem(SPLIT_RATIO_KEY);
+    if (raw != null) return clampSplitRatio(raw);
+  } catch {
+    // Ignore storage errors
+  }
+  return 0.52;
+}
+
+function writeStoredSplitRatio(ratio) {
+  try {
+    window.localStorage.setItem(SPLIT_RATIO_KEY, String(clampSplitRatio(ratio)));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function createEmptyState() {
   return {
     order: [],
     cases: {},
     activeCaseId: null,
+    splitCaseId: null,
+    splitRatio: readStoredSplitRatio(),
+    swappedPanes: false,
     drafts: {},
     scrollPositions: {},
     briefCollapsed: {},
@@ -35,16 +63,20 @@ function migrateCase(raw, id) {
   const defaultStatus = id === 'case_102' ? 'pending' : 'under_investigation';
   const status = normalizeStatus(raw?.status, defaultStatus);
   const messages = Array.isArray(raw?.messages)
-    ? raw.messages.map((m) => ({
-        ...m,
-        pinned: Boolean(m?.pinned),
-        ...(m?.status === 'loading'
-          ? {
-              status: 'error',
-              error: 'Request was interrupted when the page reloaded.',
-            }
-          : {}),
-      }))
+    ? raw.messages.map((m) =>
+        m?.kind === 'cross_case_reference'
+          ? m
+          : {
+              ...m,
+              pinned: Boolean(m?.pinned),
+              ...(m?.status === 'loading'
+                ? {
+                    status: 'error',
+                    error: 'Request was interrupted when the page reloaded.',
+                  }
+                : {}),
+            },
+      )
     : [];
 
   const files = Array.isArray(raw?.files) ? raw.files : [];
@@ -60,6 +92,7 @@ function migrateCase(raw, id) {
     caseName,
     title: formatCaseTitle(caseNumber, caseName),
     status,
+    isPinned: Boolean(raw?.isPinned),
     updatedAt: raw?.updatedAt || Date.now(),
     files,
     activeIds: Array.isArray(raw?.activeIds) ? raw.activeIds : [],
@@ -82,6 +115,7 @@ function cloneSeedCases() {
       caseName,
       title: formatCaseTitle(caseNumber, caseName),
       status: normalizeStatus(seed.status, seed.id === 'case_102' ? 'pending' : 'under_investigation'),
+      isPinned: false,
       updatedAt: seed.updatedAt,
       files: seed.files.map((f) => ({ ...f })),
       activeIds: [...seed.activeIds],
@@ -102,6 +136,9 @@ function cloneSeedCases() {
     order,
     cases: byId,
     activeCaseId: order[0] || null,
+    splitCaseId: null,
+    splitRatio: readStoredSplitRatio(),
+    swappedPanes: false,
     drafts: {},
     scrollPositions: {},
     briefCollapsed: {},
@@ -136,13 +173,22 @@ function hydrateState() {
       sanitizedCases[id] = migrateCase(parsed.cases[id], id);
     }
 
+    const activeCaseId =
+      parsed.activeCaseId && sanitizedCases[parsed.activeCaseId]
+        ? parsed.activeCaseId
+        : validOrder[0];
+
+    const rawSplit = parsed.splitCaseId;
+    const splitCaseId =
+      rawSplit && rawSplit !== activeCaseId && sanitizedCases[rawSplit] ? rawSplit : null;
+
     return {
       order: validOrder,
       cases: sanitizedCases,
-      activeCaseId:
-        parsed.activeCaseId && sanitizedCases[parsed.activeCaseId]
-          ? parsed.activeCaseId
-          : validOrder[0],
+      activeCaseId,
+      splitCaseId,
+      splitRatio: readStoredSplitRatio(),
+      swappedPanes: Boolean(parsed.swappedPanes && splitCaseId),
       drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
       scrollPositions: {},
       briefCollapsed:
@@ -159,7 +205,104 @@ function reducer(state, action) {
   switch (action.type) {
     case 'SELECT_CASE': {
       if (!state.cases[action.chatId]) return state;
+      if (action.chatId === state.activeCaseId) return state;
+      // Same-case guard: if selecting the case currently open in Reference pane, swap cleanly
+      if (state.splitCaseId && action.chatId === state.splitCaseId) {
+        return {
+          ...state,
+          activeCaseId: action.chatId,
+          splitCaseId: state.activeCaseId,
+        };
+      }
       return { ...state, activeCaseId: action.chatId };
+    }
+
+    case 'TOGGLE_PIN_CASE': {
+      const existing = state.cases[action.chatId];
+      if (!existing) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.chatId]: {
+            ...existing,
+            isPinned: !existing.isPinned,
+          },
+        },
+      };
+    }
+
+    case 'OPEN_SPLIT': {
+      const { chatId } = action;
+      if (!chatId || !state.cases[chatId] || chatId === state.activeCaseId) {
+        return state;
+      }
+      return {
+        ...state,
+        splitCaseId: chatId,
+      };
+    }
+
+    case 'CLOSE_SPLIT': {
+      return {
+        ...state,
+        splitCaseId: null,
+        swappedPanes: false,
+      };
+    }
+
+    case 'SET_SPLIT_RATIO': {
+      const ratio = clampSplitRatio(action.ratio);
+      writeStoredSplitRatio(ratio);
+      return {
+        ...state,
+        splitRatio: ratio,
+      };
+    }
+
+    case 'SWAP_SPLIT_PANES': {
+      if (!state.splitCaseId) return state;
+      return {
+        ...state,
+        swappedPanes: !state.swappedPanes,
+      };
+    }
+
+    case 'ADD_CROSS_CASE_REF': {
+      const target = state.cases[action.targetChatId];
+      if (!target || !action.refData) return state;
+      const entry = {
+        kind: 'cross_case_reference',
+        id: action.id || `xref_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: action.createdAt || Date.now(),
+        refData: { ...action.refData },
+      };
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.targetChatId]: {
+            ...target,
+            messages: [...target.messages, entry],
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
+
+    case 'REMOVE_CROSS_CASE_REF': {
+      const target = state.cases[action.targetChatId];
+      if (!target) return state;
+      return {
+        ...state,
+        cases: {
+          ...state.cases,
+          [action.targetChatId]: {
+            ...target,
+            messages: target.messages.filter((m) => m.id !== action.refId),
+          },
+        },
+      };
     }
 
     case 'CREATE_CASE': {
@@ -179,6 +322,7 @@ function reducer(state, action) {
         caseName,
         title: formatCaseTitle(caseNumber, caseName),
         status,
+        isPinned: false,
         updatedAt: Date.now(),
         files: [],
         activeIds: [],
@@ -259,9 +403,20 @@ function reducer(state, action) {
       delete nextCollapsed[chatId];
 
       let nextActiveId = state.activeCaseId;
+      let nextSplitId = state.splitCaseId;
+      let nextSwapped = state.swappedPanes;
+
+      if (state.splitCaseId === chatId) {
+        nextSplitId = null;
+        nextSwapped = false;
+      }
       if (state.activeCaseId === chatId) {
         nextActiveId =
           nextOrder[prevIndex] || nextOrder[prevIndex - 1] || nextOrder[0] || null;
+        if (nextActiveId && nextActiveId === nextSplitId) {
+          nextSplitId = null;
+          nextSwapped = false;
+        }
       }
 
       return {
@@ -269,6 +424,8 @@ function reducer(state, action) {
         order: nextOrder,
         cases: nextCases,
         activeCaseId: nextActiveId,
+        splitCaseId: nextSplitId,
+        swappedPanes: nextSwapped,
         drafts: nextDrafts,
         scrollPositions: nextScroll,
         briefCollapsed: nextCollapsed,
@@ -575,6 +732,8 @@ export function CaseStoreProvider({ children }) {
           order: state.order,
           cases: state.cases,
           activeCaseId: state.activeCaseId,
+          splitCaseId: state.splitCaseId,
+          swappedPanes: state.swappedPanes,
           drafts: state.drafts,
           briefCollapsed: state.briefCollapsed,
         };
@@ -584,7 +743,15 @@ export function CaseStoreProvider({ children }) {
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [state.order, state.cases, state.activeCaseId, state.drafts, state.briefCollapsed]);
+  }, [
+    state.order,
+    state.cases,
+    state.activeCaseId,
+    state.splitCaseId,
+    state.swappedPanes,
+    state.drafts,
+    state.briefCollapsed,
+  ]);
 
   return (
     <CaseStoreContext.Provider value={{ state, dispatch }}>

@@ -13,6 +13,7 @@
 
   /* Ink */
   --color-ink-900: #14171F;
+  --color-ink-800: #252932;
   --color-ink-700: #3A3F4B;
   --color-ink-500: #6B7180;
   --color-ink-400: #9399A6;
@@ -29,6 +30,9 @@
   --color-abstain: #A15C07;
   --color-abstain-soft: #FDF4E3;
   --color-abstain-border: #F0DDB5;
+  --color-amber: #A15C07;
+  --color-amber-soft: #FDF4E3;
+  --color-amber-border: #F0DDB5;
   --color-danger: #B42318;
   --color-danger-soft: #FDECEA;
 

@@ -28,6 +28,16 @@ KB_COLLECTION_NAME = "forensic_reference_kb"
 KB_FILE_PATH = Path(__file__).parent / "knowledge_base" / "forensic_reference.md"
 KB_META_FILE = DB_DIR / "forensic_kb_meta.json"
 KB_DISTANCE_THRESHOLD = 1.45
+# MiniLM L2 distance for generic visual questions ("What is in this image?",
+# "Describe this photo") against structured OCR+description chunks commonly
+# lands in 1.25-1.65; allow them to reach Layer 2 grounding verification.
+IMAGE_VISUAL_DISTANCE_CEILING = 1.75
+VISUAL_QUESTION_RE = re.compile(
+    r"\b(image|images|photo|photos|picture|pictures|pic|snapshot|screenshot|"
+    r"caption|ocr|describe|depict|depicts|shown|shows|visible|wearing|holding|"
+    r"color|colors|object|objects|scene|background|text)\b",
+    re.IGNORECASE,
+)
 
 DEFAULT_BLUEPRINT: List[str] = [
     "Timeline of key events and timestamps",
@@ -460,11 +470,22 @@ class ForensicRAGEngine:
                 record = EvidenceFile(
                     evidence_id=evidence_id,
                     name=safe_name,
+                    filename=safe_name,
                     type=file_type,
                     sha256=fingerprint["sha256"],
                     size_bytes=fingerprint["size_bytes"],
                     uploaded_at=fingerprint["uploaded_at"],
                     chunk_count=len(chunks),
+                    chunks_indexed=len(chunks),
+                )
+                logger.info(
+                    "UPLOAD chat_id=%s evidence_id=%s filename=%s type=%s extracted_chars=%d chunks_indexed=%d",
+                    chat_id,
+                    evidence_id,
+                    safe_name,
+                    file_type,
+                    len(extracted_text or ""),
+                    len(chunks),
                 )
                 indexed_files.append(record)
                 chat_files.append(record.model_dump())
@@ -577,12 +598,33 @@ class ForensicRAGEngine:
                 )
                 case_chunks = explicitly_referenced
             else:
-                logger.info(
-                    "Case Layer 1 gate filtered out chunks for chat '%s': best_distance=%.4f > threshold=%.4f",
-                    chat_id,
-                    best_distance,
-                    threshold,
-                )
+                image_chunks = [
+                    item
+                    for item in retrieved_case
+                    if (item["metadata"].get("file_type") or "").lower() == "image"
+                ]
+                image_ceiling = max(threshold, IMAGE_VISUAL_DISTANCE_CEILING)
+                if (
+                    image_chunks
+                    and VISUAL_QUESTION_RE.search(question)
+                    and min(item["distance"] for item in image_chunks) <= image_ceiling
+                ):
+                    logger.info(
+                        "Passing image chunks past Layer 1 for visual question in chat '%s' "
+                        "(best_image_distance=%.4f <= ceiling=%.4f, count=%d)",
+                        chat_id,
+                        min(item["distance"] for item in image_chunks),
+                        image_ceiling,
+                        len(image_chunks),
+                    )
+                    case_chunks = image_chunks
+                else:
+                    logger.info(
+                        "Case Layer 1 gate filtered out chunks for chat '%s': best_distance=%.4f > threshold=%.4f",
+                        chat_id,
+                        best_distance,
+                        threshold,
+                    )
 
         # Retrieve global forensic reference KB chunks (never mixed into case excerpts/evidence)
         kb_chunks = self.query_forensic_kb(question=question, top_k=4)
@@ -640,13 +682,15 @@ class ForensicRAGEngine:
                 )
 
             logger.info(
-                "ASK chat_id=%s active_evidence_ids=%s retrieved=%s best_distance=%s "
-                "threshold=%.4f abstained=False answer_type=case_evidence citations=%s",
+                "ASK chat_id=%s active_evidence_ids=%s retrieved_count=%d retrieved=%s best_distance=%s "
+                "threshold=%.4f abstained=False answer_type=case_evidence answer_len=%d citations=%s",
                 chat_id,
                 active_evidence_ids,
+                len(case_chunks),
                 retrieved_ids,
                 f"{best_distance:.4f}" if best_distance is not None else "None",
                 threshold,
+                len(llm_result.answer or ""),
                 llm_result.citations,
             )
             # Grounded case evidence answer

@@ -30,6 +30,14 @@ class EvidenceFile(BaseModel):
         default=None,
         description="Number of indexed text chunks extracted from this file",
     )
+    chunks_indexed: Optional[int] = Field(
+        default=None,
+        description="Alias for chunk_count showing chunks written for this upload",
+    )
+    filename: Optional[str] = Field(
+        default=None,
+        description="Alias for name matching uploaded file name",
+    )
 
 
 class SummaryOutput(BaseModel):

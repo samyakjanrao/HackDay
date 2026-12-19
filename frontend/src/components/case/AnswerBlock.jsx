@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Check, FileText, Pin } from 'lucide-react';
+import { Copy, Check, FileText, Pin, ArrowUpLeft } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
 import Tooltip from '../ui/Tooltip.jsx';
@@ -15,6 +15,8 @@ export default function AnswerBlock({
   onCitationClick,
   onViewExcerpts,
   onTogglePin,
+  referenceLabel,
+  onReference,
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -46,8 +48,15 @@ export default function AnswerBlock({
     setTimeout(() => setCopied(false), 1600);
   };
 
+  const firstCitation = uniqueSources[0]?.source || '';
+  const firstExhibit = firstCitation ? firstCitation.split('#')[0] : 'Verified answer';
+
   return (
-    <div className="animate-rise-in mt-3">
+    <div
+      className="animate-rise-in mt-3"
+      data-exhibit={firstExhibit}
+      data-locator={firstCitation || 'Verified answer'}
+    >
       {/* Answer Body */}
       <div className="space-y-3.5 text-[16px] leading-[28px] text-ink-900">
         {parsed.paragraphs.map((segments, pIdx) => (
@@ -105,6 +114,18 @@ export default function AnswerBlock({
         )}
 
         <div className="flex items-center gap-1">
+          {onReference && referenceLabel && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onReference(message, uniqueSources)}
+              className="text-amber hover:bg-amber-soft hover:text-amber"
+            >
+              <ArrowUpLeft className="h-3.5 w-3.5" />
+              <span>{referenceLabel}</span>
+            </Button>
+          )}
+
           {sourceCount > 0 && (
             <Button
               variant="ghost"

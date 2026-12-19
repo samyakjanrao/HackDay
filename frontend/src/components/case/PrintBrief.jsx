@@ -13,10 +13,15 @@ export default function PrintBrief({ caseObj, mode = 'all' }) {
   });
 
   const verifiedMessages = (caseObj.messages || []).filter((m) => {
+    if (m.kind === 'cross_case_reference') return false;
     if (m.status !== 'done' || m.abstained) return false;
     if (mode === 'pinned') return Boolean(m.pinned);
     return true;
   });
+
+  const crossCaseRefs = (caseObj.messages || []).filter(
+    (m) => m.kind === 'cross_case_reference',
+  );
 
   // Deduplicated cited excerpt appendix across brief (when full) + included verified findings
   const appendixMap = new Map();
@@ -176,6 +181,41 @@ export default function PrintBrief({ caseObj, mode = 'all' }) {
           </div>
         )}
       </section>
+
+      {/* Cross-Case References (External Provenance) */}
+      {crossCaseRefs.length > 0 && (
+        <section className="mt-6">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#A15C07]">
+            Cross-Case References (External Provenance)
+          </h2>
+          <p className="mt-1 text-[11px] text-[#6B7180]">
+            Read-only references linked from separate cases. Excluded from this case&apos;s AI retrieval scope.
+          </p>
+          <div className="mt-3 space-y-3">
+            {crossCaseRefs.map((entry) => {
+              const r = entry.refData || {};
+              return (
+                <div
+                  key={entry.id}
+                  className="print-avoid-break rounded-[6px] border border-[#E7E5DF] border-l-[3px] border-l-[#A15C07] bg-white px-3 py-2.5"
+                >
+                  <div className="font-mono text-[10.5px] font-semibold text-[#A15C07]">
+                    Case #{r.sourceCaseNumber} · {r.sourceCaseName}
+                  </div>
+                  <blockquote className="mt-1.5 text-[12.5px] leading-[19px] text-[#14171F]">
+                    {r.quote}
+                  </blockquote>
+                  <div className="mt-1.5 font-mono text-[10px] text-[#6B7180]">
+                    {r.exhibitName ? `Exhibit: ${r.exhibitName}` : ''}
+                    {r.locator ? ` · Locator: ${r.locator}` : ''}
+                    {r.fileHash ? ` · SHA-256: ${String(r.fileHash).slice(0, 12)}…` : ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Verbatim Excerpt Appendix */}
       {appendix.length > 0 && (

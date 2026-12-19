@@ -10,6 +10,8 @@ import {
   FolderOpen,
   MessageSquare,
   Check,
+  Columns2,
+  ArrowLeftRight,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { getCaseStatusMeta } from '../../lib/format.js';
@@ -20,8 +22,11 @@ export default function CommandPalette({
   cases = [],
   activeCase,
   pinnedOnly,
+  splitOpen,
   onNewCase,
   onDeleteCurrentCase,
+  onToggleSplitView,
+  onSwapSplitPanes,
   onExportBrief,
   onOpenTimeline,
   onOpenEvidence,
@@ -52,7 +57,7 @@ export default function CommandPalette({
       activeCase && (activeCase.files?.length > 0 || activeCase.messages?.length > 0),
     );
     const pinnedCount = (activeCase?.messages || []).filter(
-      (m) => m.status === 'done' && !m.abstained && m.pinned,
+      (m) => m.kind !== 'cross_case_reference' && m.status === 'done' && !m.abstained && m.pinned,
     ).length;
 
     const actions = [
@@ -64,6 +69,27 @@ export default function CommandPalette({
         Icon: Plus,
         run: () => onNewCase(),
       },
+      {
+        id: 'act-toggle-split',
+        group: 'Quick Actions',
+        label: splitOpen ? 'Close split view' : 'Toggle split view',
+        hint: splitOpen ? 'Single pane' : 'Dual panes',
+        Icon: Columns2,
+        disabled: !splitOpen && cases.length < 2,
+        run: () => onToggleSplitView?.(),
+      },
+      ...(splitOpen
+        ? [
+            {
+              id: 'act-swap-split',
+              group: 'Quick Actions',
+              label: 'Swap split panes',
+              hint: 'Flip Left / Right',
+              Icon: ArrowLeftRight,
+              run: () => onSwapSplitPanes?.(),
+            },
+          ]
+        : []),
       ...(hasActive
         ? [
             {
@@ -153,7 +179,7 @@ export default function CommandPalette({
       });
 
     const questionItems = (activeCase?.messages || [])
-      .filter((m) => matches(m.question))
+      .filter((m) => m.kind !== 'cross_case_reference' && matches(m.question))
       .map((m) => ({
         id: `msg-${m.id}`,
         group: 'Past Questions',
@@ -174,8 +200,11 @@ export default function CommandPalette({
     cases,
     activeCase,
     pinnedOnly,
+    splitOpen,
     onNewCase,
     onDeleteCurrentCase,
+    onToggleSplitView,
+    onSwapSplitPanes,
     onExportBrief,
     onOpenTimeline,
     onOpenEvidence,
