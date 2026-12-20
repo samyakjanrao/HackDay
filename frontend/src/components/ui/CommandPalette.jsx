@@ -302,15 +302,11 @@ export default function CommandPalette({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-[#14171F]/28"
+        style={{ background: 'var(--bg-scrim)' }}
+        className="fixed inset-0"
       />
 
-      <div
-        style={{
-          boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-        }}
-        className="animate-rise-in relative z-10 flex max-h-[68vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-hairline bg-surface"
-      >
+      <div className="animate-rise-in relative z-10 flex max-h-[68vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[20px] border border-hairline bg-surface shadow-[var(--shadow-md)]">
         {/* Search Bar */}
         <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-hairline px-4">
           <Search className="h-4 w-4 shrink-0 text-ink-400" />
@@ -378,7 +374,7 @@ export default function CommandPalette({
                                 className={clsx(
                                   'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border',
                                   item.checked
-                                    ? 'border-accent bg-accent text-white'
+                                    ? 'border-accent bg-accent text-on-accent'
                                     : 'border-hairline-strong bg-surface',
                                 )}
                               >

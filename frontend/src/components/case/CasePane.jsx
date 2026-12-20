@@ -7,7 +7,7 @@ import {
   ChevronDown,
   Check,
   ArrowUpLeft,
-  Sparkles,
+  Highlighter,
 } from 'lucide-react';
 import clsx from 'clsx';
 import UploadHero from './UploadHero.jsx';
@@ -49,6 +49,7 @@ export default function CasePane({
   onRemoveCrossRef,
   onOpenSourceCase,
   onNotify,
+  speakReply,
 }) {
   const isPrimary = role === 'primary';
   const isReference = role === 'reference';
@@ -284,8 +285,8 @@ export default function CasePane({
       {/* Color-Coded Strict Pane Header */}
       <header
         className={clsx(
-          'flex h-11 shrink-0 items-center justify-between gap-2 border-b border-hairline border-t-2 bg-surface px-3.5',
-          isPrimary ? 'border-t-accent' : 'border-t-amber',
+          'flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline border-t-2 bg-surface px-3.5',
+          isPrimary ? 'border-t-accent' : 'border-t-hairline-strong',
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -296,7 +297,7 @@ export default function CasePane({
                 onClick={() => setSwitcherOpen((prev) => !prev)}
                 aria-haspopup="listbox"
                 aria-expanded={switcherOpen}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber/20 bg-amber-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber hover:bg-[#F9ECCE] cursor-pointer"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-hairline-strong bg-sunken px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-ink-700 hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 <span className="truncate">
                   REFERENCE · Case #{caseData.caseNumber}
@@ -308,10 +309,7 @@ export default function CasePane({
                 <ul
                   role="listbox"
                   aria-label="Switch reference case"
-                  style={{
-                    boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-                  }}
-                  className="animate-rise-in absolute left-0 top-full z-40 mt-1.5 w-[240px] rounded-[10px] border border-hairline bg-surface p-1"
+                  className="animate-rise-in absolute left-0 top-full z-40 mt-1.5 w-[240px] rounded-[12px] border border-hairline bg-surface p-1 shadow-[var(--shadow-md)]"
                 >
                   {otherCases.map((opt) => {
                     const selected = opt.id === caseData.id;
@@ -326,14 +324,14 @@ export default function CasePane({
                             setSwitcherOpen(false);
                           }}
                           className={clsx(
-                            'flex w-full items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors cursor-pointer',
+                            'flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors cursor-pointer',
                             selected
-                              ? 'bg-amber-soft font-medium text-amber'
-                              : 'text-ink-700 hover:bg-sunken hover:text-ink-900',
+                              ? 'bg-accent-soft font-medium text-accent'
+                              : 'text-ink-700 hover:bg-[var(--bg-hover)] hover:text-ink-900',
                           )}
                         >
                           <span className="truncate">{opt.title}</span>
-                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-amber" />}
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
                         </button>
                       </li>
                     );
@@ -342,12 +340,12 @@ export default function CasePane({
               )}
             </div>
           ) : (
-            <span className="inline-flex shrink-0 items-center rounded-full border border-accent/20 bg-accent-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold text-accent">
+            <span className="inline-flex shrink-0 items-center rounded-full bg-accent-soft px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-accent">
               PRIMARY · Case #{caseData.caseNumber}
             </span>
           )}
 
-          <span className="truncate font-serif text-[13.5px] font-semibold text-ink-900">
+          <span className="truncate font-serif text-[15px] text-ink-900">
             {caseData.caseName}
           </span>
         </div>
@@ -360,10 +358,10 @@ export default function CasePane({
               onClick={() => setEvidenceOpen((prev) => !prev)}
               aria-expanded={evidenceOpen}
               className={clsx(
-                'inline-flex h-7 items-center gap-1 rounded-[7px] border px-2 text-[11.5px] font-medium transition-colors cursor-pointer',
+                'inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-colors cursor-pointer',
                 evidenceOpen
                   ? 'border-hairline-strong bg-sunken text-ink-900'
-                  : 'border-transparent text-ink-700 hover:bg-sunken hover:text-ink-900',
+                  : 'border-transparent text-ink-700 hover:bg-[var(--bg-hover)] hover:text-ink-900',
               )}
             >
               <FileText className="h-3.5 w-3.5 text-ink-500" />
@@ -373,12 +371,7 @@ export default function CasePane({
             </button>
 
             {evidenceOpen && (
-              <div
-                style={{
-                  boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-                }}
-                className="animate-rise-in absolute right-0 top-full z-40 mt-1.5 flex max-h-[420px] w-[320px] flex-col overflow-hidden rounded-xl border border-hairline bg-surface"
-              >
+              <div className="animate-rise-in absolute right-0 top-full z-40 mt-1.5 flex max-h-[420px] w-[320px] flex-col overflow-hidden rounded-[16px] border border-hairline bg-surface shadow-[var(--shadow-md)]">
                 <div className="flex items-center justify-between border-b border-hairline px-3.5 py-2">
                   <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-ink-500">
                     Case #{caseData.caseNumber} Evidence
@@ -493,6 +486,7 @@ export default function CasePane({
             onIncludeAllFiles={() => onSelectAllEvidence(caseData.id)}
             onInspectAbstentionPassage={openInspectorForAbstention}
             onRetry={(msg) => onRetry(caseData.id, msg)}
+            speakReply={speakReply}
           />
         </div>
       </div>
@@ -522,7 +516,7 @@ export default function CasePane({
                     : 'border-hairline bg-surface text-ink-500',
                 )}
               >
-                <Sparkles className="h-2.5 w-2.5" />
+                <Highlighter className="h-2.5 w-2.5" />
                 <span>Entities</span>
               </button>
               <button
@@ -575,6 +569,7 @@ export default function CasePane({
         onOpenEvidence={() => setEvidenceOpen(true)}
         onOpenCamera={() => onOpenCamera(caseData.id)}
         onNotify={onNotify}
+        speakReply={speakReply}
       />
 
       {/* Floating Selection Pill in Reference Pane */}
@@ -593,11 +588,10 @@ export default function CasePane({
               position: 'fixed',
               top: selectionPill.top,
               left: selectionPill.left,
-              boxShadow: '0 8px 30px rgba(20,23,31,.12), 0 1px 2px rgba(20,23,31,.06)',
             }}
-            className="z-[90] inline-flex items-center gap-1.5 rounded-full border border-amber/30 bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-900 transition-colors hover:bg-amber-soft hover:text-amber cursor-pointer"
+            className="z-[90] inline-flex items-center gap-1.5 rounded-full border border-hairline-strong bg-surface px-3 py-1.5 text-[12px] font-medium text-ink-900 shadow-[var(--shadow-md)] transition-colors hover:bg-accent-soft hover:text-accent cursor-pointer"
           >
-            <ArrowUpLeft className="h-3.5 w-3.5 text-amber" />
+            <ArrowUpLeft className="h-3.5 w-3.5 text-accent" />
             <span>Reference in Case #{primaryCase.caseNumber}</span>
           </button>,
           document.body,

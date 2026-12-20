@@ -1,10 +1,30 @@
 import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { ChevronRight, FolderOpen } from 'lucide-react';
 import clsx from 'clsx';
+
+export function EvidenceDockRail({ fileCount = 0, onExpand }) {
+  return (
+    <button
+      type="button"
+      onClick={onExpand}
+      aria-label={`Expand evidence dock (${fileCount} files)`}
+      title="Expand evidence dock"
+      className="flex h-full w-[56px] flex-col items-center gap-2 bg-surface pt-4 text-ink-500 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-sunken text-ink-700">
+        <FolderOpen className="h-4 w-4" />
+      </span>
+      <span className="mono-text text-[11px] text-ink-500 tabular-nums">
+        {fileCount}
+      </span>
+    </button>
+  );
+}
 
 export default function RightPanel({
   isOpen,
   activeTab,
+  fileCount = 0,
   inspectorEnabled,
   onChangeTab,
   onClose,
@@ -17,13 +37,13 @@ export default function RightPanel({
   useEffect(() => {
     if (!isOpen) return undefined;
 
-    if (window.innerWidth < 1280 && panelRef.current) {
+    if (window.innerWidth < 900 && panelRef.current) {
       panelRef.current.focus({ preventScroll: true });
     }
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (window.innerWidth < 1280 || panelRef.current?.contains(document.activeElement)) {
+        if (window.innerWidth < 900 || panelRef.current?.contains(document.activeElement)) {
           onClose();
         }
       }
@@ -43,14 +63,34 @@ export default function RightPanel({
       ref={panelRef}
       tabIndex={-1}
       aria-label="Evidence, Timeline, and Inspector"
-      className="flex h-full min-h-0 w-full flex-col border-l border-hairline bg-surface outline-none"
+      className="flex h-full min-h-0 w-full flex-col bg-surface outline-none"
     >
-      {/* 3-Tab Segmented Header */}
-      <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
+      {/* Header: label EVIDENCE + mono count + collapse chevron */}
+      <div className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-hairline px-5">
+        <div className="flex items-center gap-2">
+          <span className="label-text">Evidence</span>
+          <span className="mono-text inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-sunken px-1.5 text-[11px] text-ink-500">
+            {fileCount}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Collapse evidence dock"
+          title="Collapse"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Segmented View Tabs */}
+      <div className="shrink-0 border-b border-hairline px-5 py-2.5">
         <div
           role="tablist"
-          aria-label="Right panel view"
-          className="grid flex-1 grid-cols-3 rounded-[8px] border border-hairline bg-sunken p-0.5"
+          aria-label="Dock view"
+          className="grid grid-cols-3 rounded-full border border-hairline bg-sunken p-0.5"
         >
           {tabs.map((tab) => (
             <button
@@ -61,30 +101,21 @@ export default function RightPanel({
               disabled={tab.disabled}
               onClick={() => !tab.disabled && onChangeTab(tab.id)}
               className={clsx(
-                'rounded-[6px] px-2 py-1 text-[12.5px] font-medium transition-colors duration-150',
+                'rounded-full px-2 py-1.5 text-[12px] font-medium transition-colors duration-150',
                 tab.disabled
-                  ? 'cursor-not-allowed border border-transparent text-ink-400'
+                  ? 'cursor-not-allowed text-ink-400 opacity-60'
                   : activeTab === tab.id
-                    ? 'cursor-pointer border border-hairline bg-surface text-ink-900'
-                    : 'cursor-pointer border border-transparent text-ink-500 hover:text-ink-900',
+                    ? 'cursor-pointer bg-raised text-ink-900 shadow-[var(--shadow-xs)]'
+                    : 'cursor-pointer text-ink-500 hover:text-ink-900',
               )}
             >
               {tab.label}
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={activeTab === 'inspector' ? 'Close Evidence Inspector' : 'Close right panel'}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-ink-500 transition-colors hover:bg-ink-900/5 hover:text-ink-900 cursor-pointer"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
 
-      {/* Tab Body */}
+      {/* Dock Body */}
       <div className="min-h-0 flex-1 overflow-hidden">
         {activeTab === 'inspector' && inspectorEnabled
           ? inspectorContent

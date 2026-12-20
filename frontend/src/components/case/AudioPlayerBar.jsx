@@ -238,7 +238,7 @@ export default function AudioPlayerBar({
   return (
     <div
       className={clsx(
-        'mt-3 flex max-w-[480px] items-center gap-2 rounded-[10px] border border-hairline bg-sunken px-2.5 py-1.5',
+        'inline-flex h-[36px] max-w-full items-center gap-2 rounded-full border border-hairline bg-sunken pl-1.5 pr-2.5',
         className,
       )}
     >
@@ -262,59 +262,57 @@ export default function AudioPlayerBar({
         }}
       />
 
-      {/* Play / Pause */}
+      {/* Play / Pause circle */}
       <button
         type="button"
         onClick={togglePlay}
         aria-label={isPlaying ? 'Pause answer audio' : 'Play answer audio'}
         title={isPlaying ? 'Pause' : 'Play'}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-hairline bg-surface text-ink-900 transition-colors hover:border-hairline-strong hover:bg-accent-soft hover:text-accent cursor-pointer"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface text-ink-900 shadow-[var(--shadow-xs)] transition-colors hover:bg-accent hover:text-on-accent cursor-pointer"
       >
         {isPlaying ? (
-          <Pause className="h-3.5 w-3.5" />
+          <Pause className="h-3 w-3" />
         ) : (
-          <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />
+          <Play className="h-3 w-3 translate-x-[0.5px]" />
         )}
       </button>
 
-      {/* Replay */}
+      {/* 48px mini progress line */}
+      <div
+        aria-hidden="true"
+        className="h-[3px] w-[48px] shrink-0 overflow-hidden rounded-full bg-hairline-strong"
+      >
+        <div
+          style={{ width: `${progressPct}%` }}
+          className="h-full rounded-full bg-accent transition-[width] duration-100"
+        />
+      </div>
+
+      {/* Mono elapsed time */}
+      <span className="mono-text shrink-0 text-[11px] text-ink-500 tabular-nums">
+        {formatSeconds(currentTime)}
+        {duration > 0 ? ` / ${formatSeconds(duration)}` : ''}
+      </span>
+
+      {/* Replay / Stop */}
       <button
         type="button"
         onClick={handleReplay}
         aria-label="Replay answer audio"
         title="Replay"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-ink-500 transition-colors hover:bg-surface hover:text-ink-900 cursor-pointer"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-surface hover:text-ink-900 cursor-pointer"
       >
-        <RotateCcw className="h-3.5 w-3.5" />
+        <RotateCcw className="h-3 w-3" />
       </button>
-
-      {/* Stop */}
       <button
         type="button"
         onClick={handleStop}
         aria-label="Stop answer audio"
         title="Stop"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-ink-500 transition-colors hover:bg-surface hover:text-ink-900 cursor-pointer"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-surface hover:text-ink-900 cursor-pointer"
       >
-        <Square className="h-3 w-3" />
+        <Square className="h-2.5 w-2.5" />
       </button>
-
-      {/* Quiet Progress Track + Time Readout */}
-      <div className="mx-1 flex min-w-0 flex-1 items-center gap-2">
-        <div
-          aria-hidden="true"
-          className="h-[3px] flex-1 overflow-hidden rounded-full bg-hairline-strong/80"
-        >
-          <div
-            style={{ width: `${progressPct}%` }}
-            className="h-full rounded-full bg-accent transition-[width] duration-100"
-          />
-        </div>
-        <span className="shrink-0 font-mono text-[10.5px] text-ink-500 tabular-nums">
-          {formatSeconds(currentTime)}
-          {duration > 0 ? ` / ${formatSeconds(duration)}` : ''}
-        </span>
-      </div>
 
       {/* Compact Playback Speed Control */}
       <div ref={speedMenuRef} className="relative shrink-0">
@@ -325,7 +323,7 @@ export default function AudioPlayerBar({
           aria-haspopup="menu"
           aria-expanded={speedMenuOpen}
           title={`Playback speed (${formatSpeed(speed)})`}
-          className="rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[11px] font-medium text-ink-700 transition-colors hover:bg-sunken cursor-pointer tabular-nums"
+          className="mono-text rounded-full border border-hairline bg-surface px-2 py-0.5 text-[10.5px] leading-none text-ink-700 transition-colors hover:bg-[var(--bg-hover)] cursor-pointer tabular-nums"
         >
           {formatSpeed(speed)}
         </button>
@@ -334,10 +332,7 @@ export default function AudioPlayerBar({
           <div
             role="menu"
             aria-label="Playback speed options"
-            style={{
-              boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-            }}
-            className="animate-rise-in absolute right-0 bottom-full z-30 mb-1.5 min-w-[84px] rounded-[8px] border border-hairline bg-surface p-1"
+            className="animate-rise-in absolute right-0 bottom-full z-30 mb-1.5 min-w-[84px] rounded-[12px] border border-hairline bg-raised p-1 shadow-[var(--shadow-md)]"
           >
             {SPEED_OPTIONS.map((opt) => {
               const selected = opt === speed;
@@ -349,10 +344,10 @@ export default function AudioPlayerBar({
                   aria-checked={selected}
                   onClick={() => handleSelectSpeed(opt)}
                   className={clsx(
-                    'flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 font-mono text-[11.5px] transition-colors cursor-pointer tabular-nums',
+                    'mono-text flex w-full items-center justify-between gap-2 rounded-[8px] px-2 py-1 text-[11.5px] transition-colors cursor-pointer tabular-nums',
                     selected
                       ? 'bg-accent-soft font-semibold text-accent'
-                      : 'text-ink-700 hover:bg-sunken hover:text-ink-900',
+                      : 'text-ink-700 hover:bg-[var(--bg-hover)] hover:text-ink-900',
                   )}
                 >
                   <span>{formatSpeed(opt)}</span>
@@ -364,7 +359,7 @@ export default function AudioPlayerBar({
         )}
       </div>
 
-      <Volume2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-400" />
+      <Volume2 aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-400" />
     </div>
   );
 }

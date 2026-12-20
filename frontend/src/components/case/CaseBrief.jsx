@@ -40,12 +40,12 @@ export default function CaseBrief({
   return (
     <section
       aria-label="Case Brief"
-      className="rounded-[16px] border border-hairline bg-surface p-6"
+      className="rounded-[20px] border border-hairline bg-surface p-6 shadow-[var(--shadow-xs)]"
     >
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="eyebrow">Case brief</div>
-          <h2 className="mt-1.5 font-serif text-[22px] font-semibold leading-[28px] tracking-[-0.01em] text-ink-900">
+          <div className="caption">Case brief</div>
+          <h2 className="display-md mt-1 text-ink-900">
             What the evidence shows
           </h2>
         </div>
@@ -54,7 +54,7 @@ export default function CaseBrief({
           type="button"
           onClick={onToggleCollapse}
           aria-expanded={true}
-          className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-500 transition-colors hover:bg-ink-900/5 hover:text-ink-900 cursor-pointer"
+          className="inline-flex h-9 items-center gap-1 rounded-[10px] px-2.5 text-[13px] font-medium text-ink-500 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
         >
           <span>Collapse</span>
           <ChevronUp className="h-3.5 w-3.5" />
@@ -108,7 +108,7 @@ export default function CaseBrief({
         </div>
       )}
 
-      <div className="mt-6 border-t border-hairline pt-3.5 text-[12px] leading-[18px] text-ink-500">
+      <div className="mt-6 border-t border-hairline pt-3.5 small-text text-ink-400">
         Generated from {fileCount} {fileCount === 1 ? 'file' : 'files'}
         {brief.chunkCount > 0 && ` · ${brief.chunkCount} ${brief.chunkCount === 1 ? 'passage' : 'passages'}`}
         {brief.focus && ` · Focus: ${brief.focus}`}

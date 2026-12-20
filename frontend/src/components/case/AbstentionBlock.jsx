@@ -19,15 +19,15 @@ export default function AbstentionBlock({
   const closest = Array.isArray(message.excerpts) ? message.excerpts : [];
 
   return (
-    <div className="animate-rise-in mt-3 border-l-2 border-hairline-strong py-0.5 pl-4">
-      {/* Subtle micro-status row */}
-      <div className="flex items-center gap-1.5 text-[12px] font-medium leading-[18px] text-ink-500">
-        <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-400" />
-        <span>No supporting evidence</span>
+    <div className="animate-rise-in rounded-[14px] border border-abstain-border bg-abstain-soft px-4 py-3.5">
+      {/* Subtle status row */}
+      <div className="flex items-center gap-1.5 text-[12px] font-medium leading-[18px] text-abstain">
+        <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        <span>Insufficient evidence</span>
       </div>
 
       {/* Single concise editorial body line */}
-      <p className="mt-2 text-[15px] leading-[26px] text-ink-700">
+      <p className="mt-1.5 max-w-[68ch] text-[15px] leading-[25px] text-ink-900">
         The active case files do not contain enough verifiable evidence to answer this question.
       </p>
 
@@ -44,7 +44,7 @@ export default function AbstentionBlock({
 
       {/* Meta & optional scope recovery */}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="text-[12px] text-ink-500 tabular-nums">
+        <span className="small-text text-ink-500 tabular-nums">
           Searched {searchedCount} of {totalFileCount} {totalFileCount === 1 ? 'file' : 'files'}
         </span>
         {hasInactiveFiles && (
@@ -61,7 +61,7 @@ export default function AbstentionBlock({
 
       {/* Neutral collapsible closest passages */}
       {closest.length > 0 && (
-        <div className="mt-3.5 pt-1">
+        <div className="mt-3 pt-1">
           <button
             type="button"
             aria-expanded={expanded}
@@ -85,19 +85,19 @@ export default function AbstentionBlock({
                     <button
                       type="button"
                       onClick={() => onInspectPassage(ex.source, closest)}
-                      className="w-full rounded-[8px] border border-hairline bg-surface px-3 py-2.5 text-left transition-colors hover:border-hairline-strong hover:bg-sunken/60 cursor-pointer"
+                      className="w-full rounded-[12px] border border-hairline bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-hairline-strong hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12.5px] font-semibold text-ink-900">
+                        <span className="mono-text text-[12px] font-medium text-ink-900">
                           {filename}
                         </span>
                         {chunk && (
-                          <span className="rounded-full bg-sunken px-2 py-0.5 font-mono text-[11px] text-ink-500">
+                          <span className="small-text text-ink-400 tabular-nums">
                             #{chunk}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 line-clamp-2 font-mono text-[12px] leading-[18px] text-ink-700">
+                      <p className="mt-1.5 line-clamp-2 border-l-2 border-accent pl-2.5 mono-text text-[12px] leading-[18px] text-ink-700">
                         {ex.text}
                       </p>
                     </button>

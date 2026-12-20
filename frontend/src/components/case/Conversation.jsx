@@ -27,6 +27,7 @@ export default function Conversation({
   onIncludeAllFiles,
   onInspectAbstentionPassage,
   onRetry,
+  speakReply,
 }) {
   const visibleMessages = pinnedOnly
     ? messages.filter(
@@ -54,10 +55,12 @@ export default function Conversation({
     });
   };
 
+  let turnCounter = 0;
+
   return (
-    <div className="mt-8 space-y-12">
+    <div aria-live="polite" className="mt-12 space-y-12">
       {pinnedOnly && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent/20 bg-accent-soft px-4 py-2.5 text-[13px] text-accent">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] text-accent">
           <span className="inline-flex items-center gap-2 font-medium">
             <Pin className="h-3.5 w-3.5" />
             Showing {visibleMessages.length} pinned{' '}
@@ -74,25 +77,30 @@ export default function Conversation({
       )}
 
       {visibleMessages.length === 0 && pinnedOnly && (
-        <p className="rounded-[12px] border border-dashed border-hairline-strong px-6 py-8 text-center text-[13.5px] text-ink-500">
+        <p className="rounded-[20px] border border-dashed border-hairline-strong px-6 py-10 text-center text-[14px] text-ink-500">
           No pinned findings in this case yet. Pin a verified answer to save it here.
         </p>
       )}
 
-      {visibleMessages.map((msg, idx) => {
+      {visibleMessages.map((msg) => {
         if (msg.kind === 'cross_case_reference') {
           return (
-            <CrossCaseReferenceCard
+            <div
               key={msg.id}
-              entry={msg}
-              targetCaseNumber={targetCaseNumber}
-              onRemove={onRemoveCrossRef}
-              onOpenSourceCase={onOpenSourceCase}
-            />
+              className="border-t border-hairline pt-12 first:border-t-0 first:pt-0"
+            >
+              <CrossCaseReferenceCard
+                entry={msg}
+                targetCaseNumber={targetCaseNumber}
+                onRemove={onRemoveCrossRef}
+                onOpenSourceCase={onOpenSourceCase}
+              />
+            </div>
           );
         }
 
-        const isLatest = idx === visibleMessages.length - 1;
+        turnCounter += 1;
+        const turnNumber = String(turnCounter).padStart(2, '0');
         const searchedCount = msg.scopeIds?.length ?? 0;
         const timeStr = formatClockTime(msg.askedAt);
 
@@ -100,74 +108,93 @@ export default function Conversation({
           <article
             key={msg.id}
             id={`turn-${msg.id}`}
-            aria-live={isLatest ? 'polite' : undefined}
-            className="scroll-mt-6"
+            className="animate-rise-in scroll-mt-20 grid grid-cols-1 gap-4 border-t border-hairline pt-12 first:border-t-0 first:pt-0 sm:grid-cols-[56px_1fr] sm:gap-5"
           >
-            {/* Question Line — serif, no bubble, no avatar */}
-            <h2 className="font-serif text-[22px] font-semibold leading-[30px] tracking-[-0.01em] text-ink-900">
-              {msg.question}
-            </h2>
-            <p className="mt-1 text-[12px] leading-[18px] text-ink-500 tabular-nums">
-              Searched {searchedCount} of {totalFileCount}{' '}
-              {totalFileCount === 1 ? 'file' : 'files'}
-              {timeStr ? ` · ${timeStr}` : ''}
-            </p>
+            {/* Left Gutter: mono turn number + vertical hairline */}
+            <div className="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
+              <span className="mono-text text-[12px] text-ink-400">
+                {turnNumber}
+              </span>
+              <span
+                aria-hidden="true"
+                className="hidden w-px flex-1 bg-hairline sm:ml-2 sm:block"
+              />
+            </div>
 
-            {/* Body by status */}
-            {msg.status === 'loading' && (
-              <ThinkingState activeFileCount={searchedCount} />
-            )}
-
-            {msg.status === 'error' && (
-              <div className="animate-rise-in mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-danger/20 bg-danger-soft px-4 py-3">
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-medium text-danger">
-                      Couldn&apos;t reach the evidence service.
-                    </p>
-                    {msg.error && (
-                      <p className="mt-0.5 break-words font-mono text-[12px] leading-[18px] text-ink-700">
-                        {msg.error}
-                      </p>
-                    )}
-                  </div>
+            {/* Right Editorial Column */}
+            <div className="min-w-0 space-y-6">
+              <header className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="label-text">Query</span>
+                  <span className="small-text text-ink-400 tabular-nums">
+                    Searched {searchedCount} of {totalFileCount}{' '}
+                    {totalFileCount === 1 ? 'file' : 'files'}
+                    {timeStr ? ` · ${timeStr}` : ''}
+                  </span>
                 </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onRetry(msg)}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Retry</span>
-                </Button>
+                <h2 className="display-md text-ink-900">
+                  {msg.question}
+                </h2>
+              </header>
+
+              <div className="space-y-3">
+                <span className="label-text block text-accent">Findings</span>
+
+                {msg.status === 'loading' && <ThinkingState />}
+
+                {msg.status === 'error' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3.5">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-medium text-danger">
+                          Couldn&apos;t reach the evidence service.
+                        </p>
+                        {msg.error && (
+                          <p className="mono-text mt-1 break-words text-[12px] text-ink-700">
+                            {msg.error}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onRetry(msg)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Retry</span>
+                    </Button>
+                  </div>
+                )}
+
+                {msg.status === 'done' && msg.abstained && (
+                  <AbstentionBlock
+                    message={msg}
+                    audioState={audioByMsg[msg.id]}
+                    onRetryAudio={onRetryAudio}
+                    totalFileCount={totalFileCount}
+                    onIncludeAllFiles={onIncludeAllFiles}
+                    onInspectPassage={onInspectAbstentionPassage}
+                  />
+                )}
+
+                {msg.status === 'done' && !msg.abstained && (
+                  <AnswerBlock
+                    message={msg}
+                    audioState={audioByMsg[msg.id]}
+                    onRetryAudio={onRetryAudio}
+                    activeSource={activeSource}
+                    onCitationClick={onCitationClick}
+                    onViewExcerpts={onViewExcerpts}
+                    onTogglePin={onTogglePin}
+                    referenceLabel={referenceLabel}
+                    onReference={onReferenceToPrimary ? handleRefAnswer : undefined}
+                    speakReply={speakReply}
+                  />
+                )}
               </div>
-            )}
-
-            {msg.status === 'done' && msg.abstained && (
-              <AbstentionBlock
-                message={msg}
-                audioState={audioByMsg[msg.id]}
-                onRetryAudio={onRetryAudio}
-                totalFileCount={totalFileCount}
-                onIncludeAllFiles={onIncludeAllFiles}
-                onInspectPassage={onInspectAbstentionPassage}
-              />
-            )}
-
-            {msg.status === 'done' && !msg.abstained && (
-              <AnswerBlock
-                message={msg}
-                audioState={audioByMsg[msg.id]}
-                onRetryAudio={onRetryAudio}
-                activeSource={activeSource}
-                onCitationClick={onCitationClick}
-                onViewExcerpts={onViewExcerpts}
-                onTogglePin={onTogglePin}
-                referenceLabel={referenceLabel}
-                onReference={onReferenceToPrimary ? handleRefAnswer : undefined}
-              />
-            )}
+            </div>
           </article>
         );
       })}

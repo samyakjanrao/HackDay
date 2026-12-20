@@ -1,34 +1,31 @@
-export function BrandMark({ size = 20, className = '' }) {
+export function BrandMark({ size = 26, className = '' }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      fill="none"
-      aria-hidden="true"
-      className={`shrink-0 ${className}`.trim()}
+    <span
+      style={{
+        fontFamily: 'var(--font-display)',
+        fontSize: `${size}px`,
+        lineHeight: 1,
+        letterSpacing: '-0.025em',
+      }}
+      className={`inline-block shrink-0 font-normal text-ink-900 select-none ${className}`.trim()}
     >
-      <rect width="20" height="20" rx="5" fill="#14171F" />
-      <circle cx="9" cy="9" r="3.75" stroke="#FBFAF8" strokeWidth="1.6" />
-      <path d="M11.9 11.9L14.8 14.8" stroke="#FBFAF8" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
+      FOR<i className="not-italic text-seal">06</i>
+    </span>
   );
 }
 
-export function BrandLogo({ markSize = 20, showTagline = false }) {
+export function BrandLogo({ markSize = 26, showTagline = false }) {
   return (
-    <div>
-      <div className="flex items-center gap-2">
+    <span className="inline-flex flex-col">
+      <span className="inline-flex items-baseline gap-2">
         <BrandMark size={markSize} />
-        <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">
-          ForensicQuery
-        </span>
-      </div>
+        <span className="small-text text-ink-400">ForensicQuery</span>
+      </span>
       {showTagline && (
-        <p className="mt-1 text-[12px] leading-[16px] text-ink-500">
-          Ask questions across evidence
-        </p>
+        <span className="mt-0.5 text-[12px] leading-[16px] text-ink-400">
+          Case-file desk
+        </span>
       )}
-    </div>
+    </span>
   );
 }

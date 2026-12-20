@@ -40,87 +40,117 @@ export default function UploadHero({ onUploadFiles, onOpenCamera, isUploading })
   };
 
   return (
-    <div
-      onDragEnter={(e) => {
-        e.preventDefault();
-        setIsDragging(true);
-      }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragging(true);
-      }}
-      onDragLeave={(e) => {
-        e.preventDefault();
-        setIsDragging(false);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setIsDragging(false);
-        stageIncoming(e.dataTransfer?.files);
-      }}
-      className={clsx(
-        'rounded-[20px] border-[1.5px] border-dashed px-6 py-14 text-center transition-colors duration-150 sm:px-14',
-        isDragging
-          ? 'border-accent bg-accent-soft/60'
-          : 'border-hairline-strong bg-surface/60',
-      )}
+    <section
+      aria-label="Evidence intake"
+      className="grid min-h-[58dvh] grid-cols-1 items-center gap-10 py-10 min-[900px]:grid-cols-[1.1fr_0.9fr] min-[900px]:gap-12"
     >
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        accept={ACCEPT_ATTR}
-        onChange={(e) => {
-          stageIncoming(e.target.files);
-          e.target.value = '';
-        }}
-        className="hidden"
-      />
-
-      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-sunken text-ink-700">
-        <Upload className="h-4.5 w-4.5" />
+      {/* LEFT: Asymmetric editorial heading */}
+      <div>
+        <span className="label-text block">New case file</span>
+        <h2 className="display-xl mt-3 text-ink-900">
+          Add evidence, <em className="italic">then ask.</em>
+        </h2>
+        <p className="body-text mt-4 max-w-[38ch] text-ink-500">
+          Drop logs, reports, PDFs, or photographs into this file. Every finding stays anchored to its exact source passage.
+        </p>
       </div>
 
-      <h2 className="mt-4 font-serif text-[28px] font-semibold leading-[34px] tracking-[-0.01em] text-ink-900">
-        Add evidence to begin
-      </h2>
+      {/* RIGHT: Large intake tile with two peeking paper sheets behind it */}
+      <div className="relative mx-auto w-full max-w-[420px]">
+        {/* Decorative peeking sheets (static, hairline, aria-hidden) */}
+        <div
+          aria-hidden="true"
+          style={{ transform: 'rotate(-2.5deg) translate(-10px, 8px)' }}
+          className="pointer-events-none absolute inset-0 rounded-[28px] border border-hairline bg-sunken"
+        />
+        <div
+          aria-hidden="true"
+          style={{ transform: 'rotate(2.5deg) translate(10px, -6px)' }}
+          className="pointer-events-none absolute inset-0 rounded-[28px] border border-hairline bg-surface-2"
+        />
 
-      <p className="mx-auto mt-2 max-w-[420px] text-[14px] leading-[22px] text-ink-500">
-        Drop .txt, .md, .csv, .pdf, .png or .jpg files. Everything stays isolated to this case.
-      </p>
-
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-        <Button
-          variant="primary"
-          disabled={isUploading}
-          onClick={() => inputRef.current?.click()}
+        {/* Active Drop Surface */}
+        <div
+          onDragEnter={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            stageIncoming(e.dataTransfer?.files);
+          }}
+          className={clsx(
+            'relative z-10 flex min-h-[320px] w-full flex-col items-center justify-center rounded-[28px] border-[1.5px] border-dashed px-6 py-10 text-center transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out)]',
+            isDragging
+              ? 'scale-[1.01] border-accent bg-accent-soft'
+              : 'border-hairline-strong bg-surface',
+          )}
         >
-          Browse files
-        </Button>
-        {onOpenCamera && (
-          <Button
-            variant="secondary"
-            disabled={isUploading}
-            onClick={onOpenCamera}
-          >
-            <Camera className="h-4 w-4 text-ink-700" />
-            <span>Take photo</span>
-          </Button>
-        )}
-      </div>
-
-      {(staged.length > 0 || isUploading) && (
-        <div className="mx-auto max-w-[500px]">
-          <StagedFiles
-            staged={staged}
-            focus={focus}
-            onFocusChange={setFocus}
-            onRemove={(idx) => setStaged((prev) => prev.filter((_, i) => i !== idx))}
-            onSubmit={handleUpload}
-            isUploading={isUploading}
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={ACCEPT_ATTR}
+            onChange={(e) => {
+              stageIncoming(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
           />
+
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-sunken text-ink-700">
+            <Upload className="h-5 w-5" strokeWidth={1.75} />
+          </span>
+
+          <h3 className="title-text mt-4 text-ink-900">Drop files here</h3>
+          <p className="small-text mt-1 text-ink-400">
+            .txt, .md, .csv, .log, .pdf, .png, .jpg
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <Button
+              variant="secondary"
+              disabled={isUploading}
+              onClick={() => inputRef.current?.click()}
+            >
+              <Upload className="h-4 w-4 text-ink-500" />
+              <span>Choose files</span>
+            </Button>
+            {onOpenCamera && (
+              <Button
+                variant="secondary"
+                disabled={isUploading}
+                onClick={onOpenCamera}
+              >
+                <Camera className="h-4 w-4 text-ink-500" />
+                <span>Take photo</span>
+              </Button>
+            )}
+          </div>
+
+          {(staged.length > 0 || isUploading) && (
+            <div className="mt-6 w-full text-left">
+              <StagedFiles
+                staged={staged}
+                focus={focus}
+                onFocusChange={setFocus}
+                onRemove={(idx) => setStaged((prev) => prev.filter((_, i) => i !== idx))}
+                onSubmit={handleUpload}
+                isUploading={isUploading}
+              />
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }

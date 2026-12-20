@@ -37,15 +37,11 @@ export default function DeleteCaseModal({
       <div
         aria-hidden="true"
         onClick={() => !isDeleting && onClose()}
-        className="fixed inset-0 bg-[#14171F]/28"
+        style={{ background: 'var(--bg-scrim)' }}
+        className="fixed inset-0"
       />
 
-      <div
-        style={{
-          boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-        }}
-        className="animate-rise-in relative z-10 w-full max-w-md rounded-2xl border border-hairline bg-surface p-6"
-      >
+      <div className="animate-rise-in relative z-10 w-full max-w-md rounded-[20px] border border-hairline bg-surface p-6 shadow-[var(--shadow-md)]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="eyebrow">Delete workspace</div>
@@ -117,7 +113,7 @@ export default function DeleteCaseModal({
             type="button"
             disabled={isDeleting}
             onClick={onConfirm}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-[8px] bg-danger px-3.5 text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer disabled:cursor-not-allowed"
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-[8px] bg-danger px-3.5 text-[14px] font-semibold text-on-accent transition-opacity hover:opacity-90 disabled:opacity-55 cursor-pointer disabled:cursor-not-allowed"
           >
             {isDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             <span>

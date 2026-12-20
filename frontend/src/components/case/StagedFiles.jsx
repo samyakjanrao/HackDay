@@ -40,19 +40,19 @@ export default function StagedFiles({
     <div className={clsx('space-y-3', !compact && 'mt-5 text-left')}>
       {/* Staged File List */}
       {staged.length > 0 && (
-        <ul className="divide-y divide-hairline rounded-[10px] border border-hairline bg-surface">
+        <ul className="divide-y divide-hairline rounded-[12px] border border-hairline bg-surface">
           {staged.map((item, idx) => (
             <li
               key={`${item.file.name}-${item.file.size}-${idx}`}
-              className="px-3 py-2"
+              className="px-3.5 py-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink-900">
+                    <span className="truncate mono-text text-[12.5px] font-medium text-ink-900">
                       {item.file.name}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] text-ink-500">
+                    <span className="shrink-0 small-text text-ink-400 tabular-nums">
                       {formatBytes(item.file.size)}
                     </span>
                   </div>
@@ -68,7 +68,7 @@ export default function StagedFiles({
                   disabled={isUploading}
                   onClick={() => onRemove(idx)}
                   aria-label={`Remove ${item.file.name}`}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-400 transition-colors hover:bg-sunken hover:text-ink-900 disabled:opacity-40 cursor-pointer"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 disabled:opacity-40 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -83,7 +83,7 @@ export default function StagedFiles({
         <div>
           <label
             htmlFor={focusId}
-            className="block text-[12px] font-medium text-ink-700"
+            className="block text-[12.5px] font-medium text-ink-700"
           >
             What should I summarize?
           </label>
@@ -94,7 +94,7 @@ export default function StagedFiles({
             value={focus}
             onChange={(e) => onFocusChange(e.target.value)}
             placeholder="e.g. Focus on timelines, IP addresses, and badge access"
-            className="mt-1.5 h-9 w-full rounded-[8px] border border-hairline-strong bg-surface px-3 text-[13px] text-ink-900 placeholder:text-ink-400 outline-none focus:border-accent"
+            className="mt-1.5 h-10 w-full rounded-[12px] border border-hairline bg-surface px-3.5 text-[16px] sm:text-[13.5px] text-ink-900 placeholder:text-ink-400 outline-none transition-colors focus:border-accent"
           />
         </div>
       )}

@@ -10,6 +10,7 @@ import TimelineView from './components/evidence/TimelineView.jsx';
 import Inspector from './components/evidence/Inspector.jsx';
 import EvidenceGraphModal from './components/evidence/EvidenceGraphModal.jsx';
 import UploadHero from './components/case/UploadHero.jsx';
+import CaseHub from './components/case/CaseHub.jsx';
 import CaseBrief from './components/case/CaseBrief.jsx';
 import SampleQuestions from './components/case/SampleQuestions.jsx';
 import Conversation from './components/case/Conversation.jsx';
@@ -21,11 +22,13 @@ import CameraUploadModal from './components/case/CameraUploadModal.jsx';
 import PrintBrief from './components/case/PrintBrief.jsx';
 import CommandPalette from './components/ui/CommandPalette.jsx';
 import AuthScreen from './components/auth/AuthScreen.jsx';
+import IntroSplash from './components/ui/IntroSplash.jsx';
 import { BrandMark } from './components/ui/BrandMark.jsx';
 import Toast from './components/ui/Toast.jsx';
 import Button from './components/ui/Button.jsx';
 import { useAuth } from './state/AuthContext.jsx';
 import { CaseStoreProvider, useCaseStore } from './state/CaseStore.jsx';
+import { useSpeakReply } from './hooks/useSpeakReply.js';
 import {
   askQuestion,
   deleteCase,
@@ -38,6 +41,47 @@ import {
 import { sampleQuestions } from './services/mockData.js';
 import { splitSourceId } from './lib/citations.js';
 import { buildCaseTimeline } from './lib/timeline.js';
+
+const PANEL_DEFAULTS = {
+  leftWidth: 260,
+  leftMin: 210,
+  leftMax: 400,
+  rightWidth: 320,
+  rightMin: 240,
+  rightMax: 480,
+};
+
+function readStoredNumber(key, fallback, min, max) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.min(max, Math.max(min, Math.round(parsed)));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
+
+function readStoredBool(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
+
+function writeStoredPref(key, value) {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function getHighlightStorageKey(userId) {
   return userId ? `fq:highlightEntities:${userId}` : null;
@@ -67,42 +111,122 @@ function readInitialHighlightPref(userId) {
 
 export default function App() {
   const { session, user, authLoading, signOut } = useAuth();
+  const [introState, setIntroState] = useState('playing'); // 'playing' | 'revealing' | 'done'
 
+  const isRevealed = introState !== 'playing';
+  const showSplash = introState !== 'done';
+
+  let appContent;
   if (authLoading) {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 text-ink-900">
-        <BrandMark size={28} />
-        <p className="mt-3 text-[13px] font-medium text-ink-500">
-          Verifying session…
-        </p>
-      </div>
+    appContent = (
+      <div className="desk-wash desk-grain flex min-h-dvh flex-col items-center justify-center px-4 text-ink-900" />
+    );
+  } else if (!session || !user?.id) {
+    appContent = <AuthScreen />;
+  } else {
+    appContent = (
+      <CaseStoreProvider key={user.id} userId={user.id}>
+        <div className="h-dvh w-full">
+          <AuthenticatedWorkspace user={user} onSignOut={signOut} />
+        </div>
+      </CaseStoreProvider>
     );
   }
 
-  if (!session || !user?.id) {
-    return <AuthScreen />;
-  }
-
   return (
-    <CaseStoreProvider key={user.id} userId={user.id}>
-      <AuthenticatedWorkspace user={user} onSignOut={signOut} />
-    </CaseStoreProvider>
+    <>
+      <div
+        className={
+          introState === 'playing'
+            ? 'app-reveal-root awaiting-reveal h-full w-full'
+            : introState === 'revealing'
+              ? 'app-reveal-root is-revealed h-full w-full'
+              : 'app-reveal-root h-full w-full'
+        }
+        aria-hidden={!isRevealed ? true : undefined}
+        inert={!isRevealed ? '' : undefined}
+      >
+        {appContent}
+      </div>
+
+      {showSplash && (
+        <IntroSplash
+          pendingAuth={authLoading}
+          onRevealStart={() => setIntroState('revealing')}
+          onDone={() => setIntroState('done')}
+        />
+      )}
+    </>
   );
 }
 
 function AuthenticatedWorkspace({ user, onSignOut }) {
-  const { state, dispatch } = useCaseStore();
+  const { state, dispatch, isHydrated } = useCaseStore();
   const [isMockMode] = useState(() => getMockMode());
+  const speakReply = useSpeakReply();
+  const speakReplyRef = useRef(speakReply);
+  speakReplyRef.current = speakReply;
   const [highlightEntities, setHighlightEntities] = useState(() =>
     readInitialHighlightPref(user.id),
   );
 
+  const [leftOpen, setLeftOpen] = useState(() =>
+    typeof window === 'undefined' ? true : readStoredBool('fq_case_desk_open', true),
+  );
+  const [leftWidth, setLeftWidth] = useState(() =>
+    typeof window === 'undefined'
+      ? PANEL_DEFAULTS.leftWidth
+      : readStoredNumber(
+          'fq_case_desk_width',
+          PANEL_DEFAULTS.leftWidth,
+          PANEL_DEFAULTS.leftMin,
+          PANEL_DEFAULTS.leftMax,
+        ),
+  );
   const [rightOpen, setRightOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return window.innerWidth >= 1280;
+    const fallback = window.innerWidth >= 900;
+    return readStoredBool('fq_evidence_bar_open', fallback);
   });
+  const [rightWidth, setRightWidth] = useState(() =>
+    typeof window === 'undefined'
+      ? PANEL_DEFAULTS.rightWidth
+      : readStoredNumber(
+          'fq_evidence_bar_width',
+          PANEL_DEFAULTS.rightWidth,
+          PANEL_DEFAULTS.rightMin,
+          PANEL_DEFAULTS.rightMax,
+        ),
+  );
+
+  const handleToggleLeftPanel = useCallback(() => {
+    setLeftOpen((prev) => {
+      const next = !prev;
+      writeStoredPref('fq_case_desk_open', next);
+      return next;
+    });
+  }, []);
+
+  const handleResizeLeft = useCallback((nextWidth) => {
+    setLeftWidth(nextWidth);
+    writeStoredPref('fq_case_desk_width', nextWidth);
+  }, []);
+
+  const handleToggleRightPref = useCallback((updater) => {
+    setRightOpen((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      writeStoredPref('fq_evidence_bar_open', next);
+      return next;
+    });
+  }, []);
+
+  const handleResizeRight = useCallback((nextWidth) => {
+    setRightWidth(nextWidth);
+    writeStoredPref('fq_evidence_bar_width', nextWidth);
+  }, []);
   const [rightTab, setRightTab] = useState('evidence');
   const [railOpenMobile, setRailOpenMobile] = useState(false);
+  const [view, setView] = useState('hub'); // 'hub' | 'workspace'
 
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [cameraTargetChatId, setCameraTargetChatId] = useState(null);
@@ -402,6 +526,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
 
   const handleSelectCase = useCallback(
     (chatId) => {
+      speakReplyRef.current?.stop();
       if (scrollContainerRef.current && activeCase) {
         dispatch({
           type: 'SET_SCROLL',
@@ -410,6 +535,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
         });
       }
       dispatch({ type: 'SELECT_CASE', chatId });
+      setView('workspace');
     },
     [activeCase, dispatch],
   );
@@ -425,6 +551,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
       }
       dispatch({ type: 'CREATE_CASE', id, caseNumber, caseName, status });
       setRightTab('evidence');
+      setView('workspace');
       pushToast(`Created Case #${caseNumber} · ${caseName}.`, 'success');
     },
     [activeCase, dispatch, pushToast],
@@ -464,12 +591,16 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
         delete next[chatId];
         return next;
       });
+      const remainingCount = state.order.filter((cid) => cid !== chatId).length;
       dispatch({ type: 'DELETE_CASE', chatId });
       setDeleteState({ target: null, isDeleting: false, error: null });
       setRightTab('evidence');
+      if (remainingCount === 0) {
+        setView('hub');
+      }
       pushToast('Case deleted.', 'success');
     },
-    [state.cases, dispatch, pushToast],
+    [state.cases, state.order, dispatch, pushToast],
   );
 
   const handleConfirmDeleteCase = useCallback(async () => {
@@ -568,12 +699,12 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
             .getElementById(`turn-${messageId}`)
             ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
-        if (speak) {
+        if (speak || speakReplyRef.current?.speakMode) {
           const spokenText = payload?.abstained
             ? 'The active case files do not contain enough verifiable evidence to answer this question.'
             : payload?.answer || '';
           if (spokenText.trim()) {
-            triggerSpeak(messageId, spokenText, { autoPlay: true });
+            speakReplyRef.current.speak(messageId, spokenText);
           }
         }
       } catch (err) {
@@ -913,19 +1044,72 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
   const hasFiles = totalCount > 0;
   const hasMessages = nonRefMessages.length > 0;
 
+  if (view === 'hub') {
+    return (
+      <>
+        <CaseHub
+          user={user}
+          cases={casesList}
+          isLoading={!isHydrated}
+          onOpenNewCase={() => setNewCaseOpen(true)}
+          onSelectCase={handleSelectCase}
+          onRequestDeleteCase={(target) =>
+            setDeleteState({ target, isDeleting: false, error: null })
+          }
+          onSignOut={onSignOut}
+        />
+
+        <NewCaseModal
+          isOpen={newCaseOpen}
+          existingCases={casesList}
+          onClose={() => setNewCaseOpen(false)}
+          onCreate={handleCreateCase}
+        />
+
+        <DeleteCaseModal
+          targetCase={deleteState.target}
+          isDeleting={deleteState.isDeleting}
+          error={deleteState.error}
+          onClose={() =>
+            !deleteState.isDeleting &&
+            setDeleteState({ target: null, isDeleting: false, error: null })
+          }
+          onConfirm={handleConfirmDeleteCase}
+          onRemoveLocalOnly={() =>
+            deleteState.target && finalizeLocalDelete(deleteState.target.id)
+          }
+        />
+
+        <Toast toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   return (
     <>
       <AppShell
         railOpenMobile={railOpenMobile}
         onCloseRailMobile={() => setRailOpenMobile(false)}
+        leftOpen={leftOpen}
+        leftWidth={leftWidth}
+        onResizeLeft={handleResizeLeft}
+        onResetLeftWidth={() => handleResizeLeft(PANEL_DEFAULTS.leftWidth)}
+        showRightDock={Boolean(activeCase) && !splitOpen}
         rightOpen={Boolean(activeCase) && rightOpen && !splitOpen}
-        onCloseRightOverlay={() => setRightOpen(false)}
+        rightWidth={rightWidth}
+        onResizeRight={handleResizeRight}
+        onResetRightWidth={() => handleResizeRight(PANEL_DEFAULTS.rightWidth)}
+        onCloseRightOverlay={() => handleToggleRightPref(false)}
         rail={
           <CaseRail
             cases={casesList}
             activeCaseId={activeCase?.id}
             splitCaseId={splitCase?.id || null}
             onSelectCase={handleSelectCase}
+            onBackToHub={() => {
+              speakReplyRef.current?.stop();
+              setView('hub');
+            }}
             onOpenNewCase={() => setNewCaseOpen(true)}
             onRenameCase={(chatId, caseName) =>
               dispatch({ type: 'RENAME_CASE', chatId, caseName })
@@ -947,6 +1131,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
         topBar={
           <TopBar
             hasActiveCase={Boolean(activeCase)}
+            caseId={activeCase?.id}
             title={activeCase?.title || 'ForensicQuery'}
             status={activeCase?.status}
             fileCount={totalCount}
@@ -956,16 +1141,23 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
             isMockMode={isMockMode}
             isExportingPdf={activeCase ? Boolean(exportingPdfByCase[activeCase.id]) : false}
             scrolled={scrolled}
+            leftOpen={leftOpen}
             rightOpen={rightOpen && !splitOpen}
             graphOpen={graphOpen}
             splitOpen={splitOpen}
             onOpenMobileRail={() => setRailOpenMobile(true)}
+            onToggleLeftPanel={handleToggleLeftPanel}
+            onBackToHub={() => {
+              speakReplyRef.current?.stop();
+              setView('hub');
+            }}
+            onSignOut={onSignOut}
             onToggleRightPanel={() => {
               if (splitOpen) {
                 handleCloseSplit();
-                setRightOpen(true);
+                handleToggleRightPref(true);
               } else {
-                setRightOpen((prev) => !prev);
+                handleToggleRightPref((prev) => !prev);
               }
             }}
             onToggleGraph={() => setGraphOpen((prev) => !prev)}
@@ -1032,6 +1224,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
                   onRemoveCrossRef={handleRemoveCrossRef}
                   onOpenSourceCase={handleOpenSourceCase}
                   onNotify={pushToast}
+                  speakReply={speakReply}
                 />
               }
               referencePane={
@@ -1078,6 +1271,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
                   onCloseSplit={handleCloseSplit}
                   onReferenceToPrimary={handleReferenceToPrimary}
                   onNotify={pushToast}
+                  speakReply={speakReply}
                 />
               }
             />
@@ -1089,7 +1283,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
                 onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
                 className="min-h-0 flex-1 overflow-y-auto"
               >
-                <div className="mx-auto w-full max-w-[720px] px-6 pt-6 pb-10">
+                <div className="mx-auto w-full max-w-[800px] px-4 pt-6 pb-10 sm:px-6">
                   {!hasFiles ? (
                     <UploadHero
                       key={activeCase.id}
@@ -1163,6 +1357,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
                     }
                     onInspectAbstentionPassage={openInspectorForAbstention}
                     onRetry={handleRetry}
+                    speakReply={speakReply}
                   />
                 </div>
               </div>
@@ -1185,6 +1380,7 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
                 }}
                 onOpenCamera={() => setCameraTargetChatId(activeCase.id)}
                 onNotify={pushToast}
+                speakReply={speakReply}
               />
             </div>
           ) : (
@@ -1214,9 +1410,10 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
           <RightPanel
             isOpen={Boolean(activeCase) && rightOpen}
             activeTab={rightTab}
+            fileCount={totalCount}
             inspectorEnabled={Boolean(activeInspectorSelection)}
             onChangeTab={setRightTab}
-            onClose={() => setRightOpen(false)}
+            onClose={() => handleToggleRightPref(false)}
             evidenceContent={
               <EvidenceList
                 key={activeCase?.id}

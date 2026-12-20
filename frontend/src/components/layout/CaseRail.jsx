@@ -11,6 +11,7 @@ import {
   Pencil,
   Columns2,
   LogOut,
+  LayoutGrid,
 } from 'lucide-react';
 import clsx from 'clsx';
 import Button from '../ui/Button.jsx';
@@ -33,6 +34,7 @@ export default function CaseRail({
   activeCaseId,
   splitCaseId,
   onSelectCase,
+  onBackToHub,
   onOpenNewCase,
   onRenameCase,
   onTogglePinCase,
@@ -178,31 +180,56 @@ export default function CaseRail({
   return (
     <nav
       aria-label="Cases"
-      className="flex h-full min-h-0 w-full flex-col border-r border-hairline bg-rail text-ink-900"
+      className="flex h-full min-h-0 w-full flex-col border-r border-hairline bg-surface text-ink-900"
     >
-      {/* Wordmark, New Case, Search & Filters */}
+      {/* Wordmark, Back to Hub, New Case, Search & Filters */}
       <div className="shrink-0 px-4 pt-4 pb-3">
         <div className="flex items-start justify-between gap-2">
-          <BrandLogo markSize={20} showTagline />
+          <button
+            type="button"
+            onClick={() => {
+              onBackToHub?.();
+              onCloseMobile?.();
+            }}
+            title="Return to Case Hub"
+            className="text-left transition-opacity hover:opacity-85 cursor-pointer"
+          >
+            <BrandLogo markSize={22} showTagline />
+          </button>
           <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Close cases menu"
-            className="rounded-[8px] p-1 text-ink-500 hover:bg-ink-900/5 hover:text-ink-900 lg:hidden cursor-pointer"
+            className="rounded-full p-1.5 text-ink-500 hover:bg-[var(--bg-hover)] hover:text-ink-900 min-[900px]:hidden cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
+        {onBackToHub && (
+          <button
+            type="button"
+            onClick={() => {
+              onBackToHub();
+              onCloseMobile?.();
+            }}
+            className="mt-3 flex h-9 w-full items-center gap-2 rounded-[10px] border border-hairline bg-surface px-2.5 text-[12.5px] font-medium text-ink-700 transition-colors hover:border-hairline-strong hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-ink-500" />
+            <span>Case Hub</span>
+          </button>
+        )}
+
         <Button
-          variant="secondary"
-          className="mt-3.5 w-full"
+          variant="primary"
+          size="sm"
+          className="mt-2.5 w-full"
           onClick={() => {
             onOpenNewCase();
             onCloseMobile?.();
           }}
         >
-          <Plus className="h-4 w-4 text-ink-700" />
+          <Plus className="h-4 w-4" />
           <span>New case</span>
         </Button>
 
@@ -215,7 +242,7 @@ export default function CaseRail({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by case name or #..."
             aria-label="Search cases"
-            className="h-8 w-full rounded-[8px] border border-hairline bg-surface pl-8 pr-7 text-[12.5px] text-ink-900 placeholder:text-ink-400 outline-none transition-colors focus:border-accent"
+            className="h-9 w-full rounded-[10px] border border-hairline bg-surface pl-8 pr-7 text-[16px] sm:text-[12.5px] text-ink-900 placeholder:text-ink-400 outline-none transition-colors focus:border-accent"
           />
           {searchQuery && (
             <button
@@ -246,8 +273,8 @@ export default function CaseRail({
                 className={clsx(
                   'flex-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
                   active
-                    ? 'border-hairline-strong bg-surface text-ink-900'
-                    : 'border-transparent text-ink-500 hover:bg-ink-900/5 hover:text-ink-900',
+                    ? 'border-accent/30 bg-accent-soft text-accent'
+                    : 'border-transparent text-ink-500 hover:bg-[var(--bg-hover)] hover:text-ink-900',
                 )}
               >
                 {f.label}
@@ -347,10 +374,10 @@ export default function CaseRail({
                       className={clsx(
                         'relative rounded-[10px] border transition-colors duration-150',
                         isActive
-                          ? 'border-hairline bg-surface'
+                          ? 'border-hairline bg-surface shadow-[var(--shadow-xs)]'
                           : isSplitRef
-                            ? 'border-amber-border bg-amber-soft/50'
-                            : 'border-transparent hover:bg-ink-900/5',
+                            ? 'border-hairline-strong bg-surface'
+                            : 'border-transparent hover:bg-[var(--bg-hover)]',
                       )}
                     >
                       <button
@@ -384,10 +411,10 @@ export default function CaseRail({
                             <span className="truncate">{statusMeta.label}</span>
                           </span>
                           {isSplitRef && (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber/20 bg-amber-soft px-1.5 py-px font-mono text-[9.5px] font-medium text-amber">
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline-strong bg-sunken px-1.5 py-px font-mono text-[9.5px] font-medium text-ink-700">
                               <span
                                 aria-hidden="true"
-                                className="h-1.5 w-1.5 rounded-full bg-amber"
+                                className="h-1.5 w-1.5 rounded-full bg-ink-500"
                               />
                               Split
                             </span>
@@ -409,8 +436,8 @@ export default function CaseRail({
                         aria-expanded={isMenuOpen}
                         title="Case actions"
                         className={clsx(
-                          'absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-500 transition-opacity hover:bg-ink-900/5 hover:text-ink-900 focus-visible:opacity-100 cursor-pointer',
-                          isMenuOpen ? 'opacity-100 bg-ink-900/5 text-ink-900' : 'opacity-0 group-hover:opacity-100',
+                          'absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-500 transition-opacity hover:bg-[var(--bg-hover)] hover:text-ink-900 focus-visible:opacity-100 cursor-pointer',
+                          isMenuOpen ? 'opacity-100 bg-[var(--bg-hover)] text-ink-900' : 'opacity-0 group-hover:opacity-100',
                         )}
                       >
                         <MoreVertical className="h-3.5 w-3.5" />
@@ -425,7 +452,7 @@ export default function CaseRail({
       </div>
 
       {/* Footer: Command Palette trigger + Authenticated user badge */}
-      <div className="shrink-0 border-t border-hairline bg-rail">
+      <div className="shrink-0 border-t border-hairline bg-surface">
         <div className="px-3 py-2.5">
           <button
             type="button"
@@ -493,9 +520,8 @@ export default function CaseRail({
               left: menuState.left,
               top: menuState.top,
               transform: menuState.openUp ? 'translateY(-100%)' : 'translateY(0)',
-              boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
             }}
-            className="z-50 w-48 rounded-xl border border-hairline bg-surface py-1.5"
+            className="z-50 w-48 rounded-[12px] border border-hairline bg-surface py-1.5 shadow-[var(--shadow-md)]"
           >
             <button
               type="button"

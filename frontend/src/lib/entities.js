@@ -59,8 +59,8 @@ export function tokenizeEntities(text = '') {
 }
 
 export const ENTITY_STYLES = {
-  timestamp: 'rounded-[3px] bg-[#ECE9E0] px-1 text-[#2A2E37]',
-  ip: 'rounded-[3px] bg-accent-soft px-1 text-accent font-medium',
-  identifier: 'rounded-[3px] bg-[#F1F3FC] px-1 text-[#27359F] font-medium',
-  path: 'rounded-[3px] bg-verified-soft px-1 text-[#175F3D]',
+  timestamp: 'rounded-[4px] border border-hairline bg-surface px-1 text-ink-900',
+  ip: 'rounded-[4px] bg-accent-soft px-1 text-accent font-medium',
+  identifier: 'rounded-[4px] bg-abstain-soft px-1 text-abstain font-medium',
+  path: 'rounded-[4px] bg-verified-soft px-1 text-verified',
 };

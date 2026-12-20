@@ -1,272 +1,52 @@
 @import "tailwindcss";
 
 @theme {
-  /* Paper & Ink Surfaces */
-  --color-canvas: #FBFAF8;
-  --color-rail: #F3F2EE;
-  --color-surface: #FFFFFF;
-  --color-sunken: #F6F5F1;
+  --font-sans: var(--font-ui);
+  --font-serif: var(--font-display);
+  --font-mono: var(--font-mono);
+
+  /* Surfaces */
+  --color-canvas: var(--bg-canvas);
+  --color-rail: var(--bg-sunken);
+  --color-surface: var(--bg-surface);
+  --color-surface-2: var(--bg-tint);
+  --color-raised: var(--bg-raised);
+  --color-sunken: var(--bg-sunken);
+  --color-hover: var(--bg-hover);
 
   /* Hairlines */
-  --color-hairline: #E7E5DF;
-  --color-hairline-strong: #D6D3CB;
+  --color-hairline: var(--border-hairline);
+  --color-hairline-strong: var(--border-strong);
 
   /* Ink */
-  --color-ink-900: #14171F;
-  --color-ink-800: #252932;
-  --color-ink-700: #3A3F4B;
-  --color-ink-500: #6B7180;
-  --color-ink-400: #9399A6;
+  --color-ink-900: var(--text-primary);
+  --color-ink-800: var(--text-primary);
+  --color-ink-700: var(--text-secondary);
+  --color-ink-500: var(--text-secondary);
+  --color-ink-400: var(--text-tertiary);
 
-  /* Accent (Evidence Indigo) */
-  --color-accent: #2F3FBF;
-  --color-accent-hover: #27359F;
-  --color-accent-soft: #EEF0FD;
-  --color-accent-soft-hover: #E0E4FB;
+  /* Cobalt Accent & Vermilion Seal */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-hover: var(--accent-soft-hover);
+  --color-on-accent: var(--accent-on);
 
-  /* Semantic Trust States */
-  --color-verified: #1E7A4F;
-  --color-verified-soft: #EAF5EF;
-  --color-abstain: #A15C07;
-  --color-abstain-soft: #FDF4E3;
-  --color-abstain-border: #F0DDB5;
-  --color-amber: #A15C07;
-  --color-amber-soft: #FDF4E3;
-  --color-amber-border: #F0DDB5;
-  --color-danger: #B42318;
-  --color-danger-soft: #FDECEA;
+  --color-seal: var(--seal);
+  --color-seal-soft: var(--seal-soft);
 
-  /* Typography */
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-serif: "Source Serif 4 Variable", Georgia, Cambria, "Times New Roman", serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Feature card */
+  --color-feature: var(--feature-bg);
+  --color-feature-fg: var(--feature-fg);
 
-  /* Shadows — popovers, tooltips, mobile drawer only */
-  --shadow-popover: 0 8px 30px rgba(20, 23, 31, 0.08), 0 1px 2px rgba(20, 23, 31, 0.04);
-  --shadow-composer: 0 1px 2px rgba(20, 23, 31, 0.04);
-}
-
-:root {
-  color-scheme: light;
-  --fq-canvas: #FBFAF8;
-  --fq-rail: #F3F2EE;
-  --fq-surface: #FFFFFF;
-  --fq-sunken: #F6F5F1;
-  --fq-hairline: #E7E5DF;
-  --fq-hairline-strong: #D6D3CB;
-  --fq-ink-900: #14171F;
-  --fq-ink-700: #3A3F4B;
-  --fq-ink-500: #6B7180;
-  --fq-ink-400: #9399A6;
-  --fq-accent: #2F3FBF;
-  --fq-accent-hover: #27359F;
-  --fq-accent-soft: #EEF0FD;
-  --fq-accent-ring: rgba(47, 63, 191, 0.28);
-  --fq-verified: #1E7A4F;
-  --fq-verified-soft: #EAF5EF;
-  --fq-abstain: #A15C07;
-  --fq-abstain-soft: #FDF4E3;
-  --fq-abstain-border: #F0DDB5;
-  --fq-danger: #B42318;
-  --fq-danger-soft: #FDECEA;
-  --fq-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  background-color: var(--fq-canvas);
-  color: var(--fq-ink-900);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
-  font-feature-settings: "cv11", "ss01";
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Visible accessible focus ring everywhere */
-:focus-visible {
-  outline: 2px solid var(--fq-accent-ring);
-  outline-offset: 2px;
-}
-
-/* Quiet scrollbars on warm paper */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #D6D3CB;
-  border: 2px solid transparent;
-  background-clip: content-box;
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #B9B5AC;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-/* Hide horizontal scrollbar on sample chip rail */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-/* Typography utilities */
-.eyebrow {
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--fq-ink-500);
-}
-
-/* Composer focus-within ring */
-.composer-shell:focus-within {
-  border-color: var(--fq-accent);
-  box-shadow: 0 0 0 2px var(--fq-accent-ring), 0 1px 2px rgba(20, 23, 31, 0.04);
-}
-
-/* New answer rise animation */
-@keyframes fqRiseIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-rise-in {
-  animation: fqRiseIn 240ms var(--fq-ease) both;
-}
-
-/* Target excerpt accent-soft highlight flash */
-@keyframes fqExcerptFlash {
-  0% {
-    background-color: #EEF0FD;
-    box-shadow: inset 0 0 0 1px rgba(47, 63, 191, 0.25);
-  }
-  100% {
-    background-color: #FFFFFF;
-    box-shadow: inset 0 0 0 1px rgba(47, 63, 191, 0);
-  }
-}
-
-.animate-excerpt-flash {
-  animation: fqExcerptFlash 1200ms var(--fq-ease) forwards;
-}
-
-/* Composer scope-chip count tick */
-@keyframes fqScopeTick {
-  from {
-    opacity: 0.25;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-scope-tick {
-  animation: fqScopeTick 120ms var(--fq-ease) both;
-}
-
-/* Sunken skeleton shimmer */
-@keyframes fqShimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-.fq-skeleton {
-  background: linear-gradient(
-    90deg,
-    #F6F5F1 0%,
-    #EDEBE4 50%,
-    #F6F5F1 100%
-  );
-  background-size: 200% 100%;
-  animation: fqShimmer 1.5s linear infinite;
-}
-
-/* Indeterminate upload progress line */
-@keyframes fqIndeterminate {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(300%);
-  }
-}
-
-.fq-progress-indeterminate {
-  animation: fqIndeterminate 1.2s var(--fq-ease) infinite;
-}
-
-/* Honor reduced motion everywhere */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-
-  .animate-excerpt-flash {
-    animation: none !important;
-    background-color: #EEF0FD;
-  }
-}
-
-/* Court-ready print brief styling */
-@media print {
-  @page {
-    margin: 18mm 16mm;
-  }
-
-  html,
-  body,
-  #root {
-    height: auto !important;
-    overflow: visible !important;
-    background: #FFFFFF !important;
-    color: #14171F !important;
-  }
-
-  .print-avoid-break {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
+  /* Semantic */
+  --color-verified: var(--success);
+  --color-verified-soft: var(--success-soft);
+  --color-abstain: var(--warning);
+  --color-abstain-soft: var(--warning-soft);
+  --color-abstain-border: var(--border-strong);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
 }

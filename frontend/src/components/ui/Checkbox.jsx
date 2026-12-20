@@ -29,7 +29,7 @@ export default function Checkbox({
         aria-hidden="true"
         strokeWidth={2.75}
         className={clsx(
-          'pointer-events-none h-2.5 w-2.5 text-white transition-transform duration-150',
+          'pointer-events-none h-2.5 w-2.5 text-on-accent transition-transform duration-150',
           checked ? 'scale-100' : 'scale-0',
         )}
       />

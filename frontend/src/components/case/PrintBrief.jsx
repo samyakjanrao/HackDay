@@ -43,7 +43,7 @@ export default function PrintBrief({ caseObj, mode = 'all' }) {
   const appendix = Array.from(appendixMap.values());
 
   return (
-    <div className="hidden print:block bg-white text-[#14171F] font-sans">
+    <div className="hidden print:block bg-white text-[#0F172A] font-sans">
       {/* Document Header */}
       <header className="border-b border-[#D6D3CB] pb-4">
         <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B7180]">
@@ -166,7 +166,7 @@ export default function PrintBrief({ caseObj, mode = 'all' }) {
                           ) : (
                             <span
                               key={`${seg.value}-${sIdx}`}
-                              className="ml-1 font-mono text-[11px] font-medium text-[#2F3FBF]"
+                              className="ml-1 font-mono text-[11px] font-medium text-[#2563EB]"
                             >
                               [{seg.value}]
                             </span>

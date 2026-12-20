@@ -1,0 +1,239 @@
+/* Simple, spacious, 100% token-driven Evidence Graph */
+
+.eg-root {
+  --eg-dot: color-mix(in srgb, var(--border-hairline) 60%, transparent);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  overflow: hidden;
+  background-color: var(--bg-surface);
+}
+.eg-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--eg-dot) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 84% at 50% 50%, var(--text-primary) 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 84% at 50% 50%, var(--text-primary) 55%, transparent 100%);
+}
+.eg-svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.eg-svg.is-panning {
+  cursor: grabbing;
+}
+.eg-view.is-animating {
+  transition: transform 320ms var(--ease-out);
+}
+
+/* Edges */
+.eg-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-opacity: 0.8;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  transition: opacity 160ms var(--ease-out), stroke 160ms var(--ease-out), stroke-width 160ms var(--ease-out);
+}
+.eg-edge[data-state="active"] {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+.eg-edge[data-state="dim"] {
+  opacity: 0.35;
+}
+
+/* Nodes & labels */
+.eg-node {
+  cursor: grab;
+  outline: none;
+  transition: opacity 160ms var(--ease-out);
+}
+.eg-node:active {
+  cursor: grabbing;
+}
+.eg-node[data-state="dim"],
+.eg-label[data-state="dim"] {
+  opacity: 0.35;
+}
+.eg-label {
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+.eg-halo {
+  fill: none;
+  stroke: var(--focus-ring);
+  stroke-width: 5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+.eg-node.is-selected .eg-halo,
+.eg-node:focus-visible .eg-halo {
+  opacity: 1;
+}
+.eg-circle--case {
+  fill: var(--accent);
+  stroke: var(--accent-hover);
+  stroke-width: 2;
+}
+.eg-circle--document {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+.eg-circle--entity {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.eg-node:hover .eg-circle--document,
+.eg-node[data-state="active"] .eg-circle--document {
+  stroke: var(--accent);
+}
+.eg-node.is-selected .eg-circle--document,
+.eg-node.is-selected .eg-circle--entity {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.eg-glyph--case {
+  fill: var(--accent-on);
+}
+.eg-glyph--file {
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.eg-hit {
+  fill: transparent;
+}
+.eg-pill-bg {
+  fill: color-mix(in srgb, var(--bg-canvas) 92%, transparent);
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+.eg-pill-text {
+  fill: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Controls capsule, one-line legend & tooltip */
+.eg-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.eg-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.eg-controls button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.eg-controls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.eg-legend {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.eg-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.eg-dot--case { background: var(--accent); }
+.eg-dot--doc { background: var(--bg-surface); border: 1.5px solid var(--border-strong); }
+.eg-dot--entity { background: var(--accent-soft); border: 1.5px solid var(--accent); }
+
+.eg-tooltip {
+  position: absolute;
+  z-index: 20;
+  width: 260px;
+  max-width: calc(100% - 32px);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+}
+.eg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 32px;
+  text-align: center;
+}
+.eg-empty-line {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.eg-empty-circle {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eg-view.is-animating,
+  .eg-edge,
+  .eg-node,
+  .eg-label,
+  .eg-halo {
+    transition: none !important;
+  }
+}

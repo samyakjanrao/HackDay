@@ -26,12 +26,12 @@ export default function CrossCaseReferenceCard({
   return (
     <article
       id={`turn-${entry.id}`}
-      className="animate-rise-in scroll-mt-6 rounded-xl border border-hairline border-l-[3px] border-l-amber bg-surface p-4"
+      className="animate-rise-in scroll-mt-6 rounded-[14px] border border-hairline border-l-[3px] border-l-hairline-strong bg-surface p-4"
     >
       {/* Top Provenance Strip */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-          <span className="inline-flex items-center rounded-full border border-amber/20 bg-amber-soft px-2 py-0.5 font-semibold text-amber">
+          <span className="inline-flex items-center rounded-full border border-hairline-strong bg-sunken px-2.5 py-0.5 font-medium text-ink-900">
             CROSS-CASE REF · Case #{sourceCaseNumber} · {sourceCaseName}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] text-ink-500">

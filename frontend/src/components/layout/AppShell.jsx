@@ -19,80 +19,205 @@ function useMediaQuery(query) {
   return matches;
 }
 
+function ResizeHandle({
+  side, // 'left' | 'right'
+  label,
+  width,
+  min,
+  max,
+  defaultWidth,
+  onResize,
+  onReset,
+  onDragStateChange,
+}) {
+  const [dragging, setDragging] = useState(false);
+
+  const handlePointerDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = width;
+
+    setDragging(true);
+    onDragStateChange?.(true);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    const onMove = (moveEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const nextRaw = side === 'left' ? startWidth + delta : startWidth - delta;
+      const clamped = Math.min(max, Math.max(min, Math.round(nextRaw)));
+      onResize?.(clamped);
+    };
+
+    const onUp = () => {
+      setDragging(false);
+      onDragStateChange?.(false);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      title="Drag to resize · Double-click to reset"
+      onPointerDown={handlePointerDown}
+      onDoubleClick={() => onReset?.(defaultWidth)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const next = side === 'left' ? width - 16 : width + 16;
+          onResize?.(Math.min(max, Math.max(min, next)));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const next = side === 'left' ? width + 16 : width - 16;
+          onResize?.(Math.min(max, Math.max(min, next)));
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onReset?.(defaultWidth);
+        }
+      }}
+      className={clsx('panel-resize-handle', dragging && 'is-dragging')}
+    />
+  );
+}
+
 export default function AppShell({
   rail,
   topBar,
   main,
   rightPanel,
-  rightOpen,
+  showRightDock = true,
+  leftOpen = true,
+  leftWidth = 260,
+  onResizeLeft,
+  onResetLeftWidth,
+  rightOpen = true,
+  rightWidth = 320,
+  onResizeRight,
+  onResetRightWidth,
   railOpenMobile,
   onCloseRailMobile,
   onCloseRightOverlay,
 }) {
-  const isLg = useMediaQuery('(min-width: 1024px)');
-  const isXl = useMediaQuery('(min-width: 1280px)');
+  const isDesktop = useMediaQuery('(min-width: 900px)');
+  const [isDragging, setIsDragging] = useState(false);
 
   return (
-    <div className="relative flex h-dvh w-full min-h-0 overflow-hidden bg-canvas text-ink-900 print:hidden xl:grid xl:grid-cols-[248px_1fr_auto]">
-      {/* Rail — strictly single mounted instance */}
-      {isLg ? (
-        <div className="h-full min-h-0 w-[248px] shrink-0 overflow-hidden">{rail}</div>
+    <div className="desk-wash desk-grain animate-view-in relative flex h-dvh w-full min-h-0 overflow-hidden bg-canvas text-ink-900 print:hidden">
+      {/* Left Case File Desk (resizable & hideable on >=900px, drawer below) */}
+      {isDesktop ? (
+        <>
+          <div
+            style={{ width: leftOpen ? `${leftWidth}px` : '0px' }}
+            aria-hidden={!leftOpen}
+            className={clsx(
+              'relative z-10 h-full min-h-0 shrink-0 overflow-hidden',
+              !isDragging && 'transition-[width] duration-[260ms] ease-[var(--ease-out)]',
+            )}
+          >
+            <div style={{ width: `${leftWidth}px` }} className="h-full min-h-0">
+              {rail}
+            </div>
+          </div>
+
+          {leftOpen && (
+            <ResizeHandle
+              side="left"
+              label="Resize Case File Desk"
+              width={leftWidth}
+              min={210}
+              max={400}
+              defaultWidth={260}
+              onResize={onResizeLeft}
+              onReset={onResetLeftWidth}
+              onDragStateChange={setIsDragging}
+            />
+          )}
+        </>
       ) : (
         railOpenMobile && (
           <div className="fixed inset-0 z-50 flex">
             <div
               aria-hidden="true"
               onClick={onCloseRailMobile}
-              className="fixed inset-0 bg-[#14171F]/28 transition-opacity duration-200"
+              style={{ background: 'var(--bg-scrim)' }}
+              className="fixed inset-0 transition-opacity duration-200"
             />
-            <div
-              style={{
-                boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-              }}
-              className="relative z-10 h-full min-h-0 w-[248px] shrink-0 bg-rail"
-            >
+            <div className="relative z-10 h-full min-h-0 w-[264px] max-w-[88vw] shrink-0 bg-sunken shadow-[var(--shadow-md)]">
               {rail}
             </div>
           </div>
         )
       )}
 
-      {/* Center Reading Canvas */}
-      <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+      {/* Center Column */}
+      <main className="relative z-10 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
         {topBar}
         {main}
       </main>
 
-      {/* Right Panel — strictly single mounted instance */}
-      {isXl ? (
-        <div
-          className={clsx(
-            'h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-[220ms] ease-[cubic-bezier(.2,.8,.2,1)]',
-            rightOpen ? 'w-[380px]' : 'w-0',
-          )}
-          aria-hidden={!rightOpen}
-        >
-          <div className="h-full min-h-0 w-[380px]">{rightPanel}</div>
-        </div>
-      ) : (
-        rightOpen && (
-          <div className="fixed inset-0 z-40 flex justify-end">
+      {/* Right Evidence Bar (resizable & hideable on >=900px, drawer below) */}
+      {showRightDock &&
+        (isDesktop ? (
+          <>
+            {rightOpen && (
+              <ResizeHandle
+                side="right"
+                label="Resize Evidence Bar"
+                width={rightWidth}
+                min={240}
+                max={480}
+                defaultWidth={320}
+                onResize={onResizeRight}
+                onReset={onResetRightWidth}
+                onDragStateChange={setIsDragging}
+              />
+            )}
+
             <div
-              aria-hidden="true"
-              onClick={onCloseRightOverlay}
-              className="fixed inset-0 bg-[#14171F]/28 transition-opacity duration-200"
-            />
-            <div
-              style={{
-                boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-              }}
-              className="relative z-10 h-full min-h-0 w-full max-w-[380px] bg-surface"
+              style={{ width: rightOpen ? `${rightWidth}px` : '0px' }}
+              aria-hidden={!rightOpen}
+              className={clsx(
+                'relative z-10 h-full min-h-0 shrink-0 overflow-hidden bg-surface',
+                rightOpen && 'border-l border-hairline',
+                !isDragging && 'transition-[width] duration-[260ms] ease-[var(--ease-out)]',
+              )}
             >
-              {rightPanel}
+              <div style={{ width: `${rightWidth}px` }} className="h-full min-h-0">
+                {rightPanel}
+              </div>
             </div>
-          </div>
-        )
-      )}
+          </>
+        ) : (
+          rightOpen && (
+            <div className="fixed inset-0 z-40 flex justify-end">
+              <div
+                aria-hidden="true"
+                onClick={onCloseRightOverlay}
+                style={{ background: 'var(--bg-scrim)' }}
+                className="fixed inset-0 transition-opacity duration-200"
+              />
+              <div className="relative z-10 h-full min-h-0 w-[min(360px,92vw)] border-l border-hairline bg-surface shadow-[var(--shadow-md)]">
+                {rightPanel}
+              </div>
+            </div>
+          )
+        ))}
     </div>
   );
 }

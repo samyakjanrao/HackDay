@@ -1,0 +1,155 @@
+/* FOR06 ForensicQuery — v2 Design Tokens ("Quiet case-file desk") */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  /* Porcelain Mist & Cobalt Slate */
+  --bg-canvas:       #F5F7FB;  /* bright cool-neutral porcelain */
+  --bg-sunken:       #EDF1F7;  /* input wells, inactive badges, secondary pills */
+  --bg-subtle:       #EDF1F7;
+  --bg-surface:      #FFFFFF;  /* crisp pure white panels, cards, sidebars */
+  --bg-raised:       #FFFFFF;  /* floating Composer, dropdowns, active popovers */
+  --bg-elevated:     #FFFFFF;
+  --bg-tint:         #F8FAFD;
+  --bg-hover:        #E5ECF6;  /* subtle interactive hover fill */
+  --bg-scrim:        rgba(15, 23, 42, 0.34);
+  --border-subtle:   #E2E8F0;
+  --border-hairline: #E2E8F0;
+  --border-strong:   #CBD5E1;
+  --border-ink:      #0F172A;
+  /* ink */
+  --text-primary:    #0F172A;  /* crisp deep slate */
+  --text-secondary:  #475569;  /* balanced slate gray */
+  --text-tertiary:   #64748B;  /* muted hints, placeholders, timestamps */
+  --text-muted:      #64748B;
+  /* accents: luminous cobalt blue primary; vermilion seal sparingly */
+  --accent:          #2563EB;
+  --accent-hover:    #1D4ED8;
+  --accent-soft:     #EFF6FF;
+  --accent-soft-hover: #DBEAFE;
+  --accent-border:   #BFDBFE;
+  --accent-ring:     rgba(37, 99, 235, 0.22);
+  --accent-on:       #FFFFFF;
+  --seal:            #C4472B;
+  --seal-soft:       #FEF2F2;
+  --success:         #15803D;
+  --success-soft:    #ECFDF5;
+  --warning:         #B45309;
+  --warning-soft:    #FFFBEB;
+  --danger:          #B91C1C;
+  --danger-soft:     #FEF2F2;
+  --focus-ring:      rgba(37, 99, 235, 0.22);
+  --border-accent:   #2563EB;
+  /* feature card (Case Hub "new case") */
+  --feature-bg:      #1D4ED8;
+  --feature-fg:      #FFFFFF;
+  /* charts */
+  --chart-1:         #2563EB;
+  --chart-2:         #C4472B;
+  --chart-3:         #D97706;
+  --chart-4:         #0284C7;
+  --chart-5:         #64748B;
+  --chart-grid:      #E2E8F0;
+  /* voice aura (voice mode only) */
+  --voice-1:         #2563EB;
+  --voice-2:         #38BDF8;
+  --voice-3:         #818CF8;
+  /* elevation */
+  --shadow-xs:       0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm:       0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-md:       0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px rgba(15, 23, 42, 0.08);
+  --shadow-composer: 0 8px 24px -6px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --canvas-wash:     radial-gradient(1000px 560px at 50% -12%, rgba(37, 99, 235, 0.06), transparent 70%);
+}
+
+[data-theme="dark"],
+.dark {
+  color-scheme: dark;
+  /* Midnight Slate & Luminous Cobalt */
+  --bg-canvas:       #0A0E17;  /* deep midnight navy-slate base */
+  --bg-sunken:       #070B12;  /* recessed backdrop */
+  --bg-surface:      #111827;  /* primary cards, panels, Case Hub cards, auth card */
+  --bg-raised:       #172033;  /* floating Composer bar, dropdowns, modals, hover cards */
+  --bg-tint:         #0E1525;  /* intake tile / subtle inner well */
+  --bg-hover:        #1E293B;  /* secondary pills, active list rows, hover */
+  --bg-scrim:        rgba(2, 6, 15, 0.65);
+  --bg-elevated:     #172033;
+  --bg-subtle:       #1E293B;
+  --border-subtle:   rgba(148, 163, 184, 0.14);
+  --border-hairline: rgba(148, 163, 184, 0.14);
+  --border-strong:   rgba(148, 163, 184, 0.24);
+  --border-ink:      #F1F5F9;
+  --text-primary:    #F1F5F9;
+  --text-secondary:  #94A3B8;
+  --text-tertiary:   #64748B;
+  --text-muted:      #64748B;
+  --accent:          #3B82F6;  /* vibrant cobalt primary */
+  --accent-hover:    #60A5FA;  /* luminous cobalt hover/active text */
+  --accent-soft:     rgba(59, 130, 246, 0.14);
+  --accent-soft-hover: rgba(59, 130, 246, 0.22);
+  --accent-ring:     rgba(96, 165, 250, 0.35);
+  --accent-on:       #FFFFFF;
+  --seal:            #F08A6E;
+  --seal-soft:       rgba(240, 138, 110, 0.14);
+  --success:         #34D399;
+  --success-soft:    rgba(52, 211, 153, 0.12);
+  --warning:         #FBBF24;
+  --warning-soft:    rgba(251, 191, 36, 0.12);
+  --danger:          #F87171;
+  --danger-soft:     rgba(248, 113, 113, 0.12);
+  --focus-ring:      rgba(96, 165, 250, 0.35);
+  --border-accent:   color-mix(in srgb, #60A5FA 60%, transparent);
+  --feature-bg:      #172A58;
+  --feature-fg:      #F1F5F9;
+  --chart-1:         #60A5FA;
+  --chart-2:         #F08A6E;
+  --chart-3:         #FBBF24;
+  --chart-4:         #38BDF8;
+  --chart-5:         #94A3B8;
+  --chart-grid:      rgba(148, 163, 184, 0.12);
+  --voice-1:         #3B82F6;
+  --voice-2:         #60A5FA;
+  --voice-3:         #F5B27E;
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-xs:       0 1px 2px rgba(2, 6, 15, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-sm:       0 2px 6px rgba(2, 6, 15, 0.45), 0 4px 14px rgba(2, 6, 15, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-md:       0 4px 12px rgba(2, 6, 15, 0.48), 0 18px 44px rgba(2, 6, 15, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-composer: 0 2px 6px rgba(2, 6, 15, 0.48), 0 14px 48px rgba(2, 6, 15, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --canvas-wash:     radial-gradient(1000px 560px at 50% -12%, rgba(59, 130, 246, 0.10), transparent 70%);
+}
+
+:root {
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-ui:      "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+  --s-16: 64px;
+  --s-20: 80px;
+  --s-28: 112px;
+
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-2xl: 36px;
+  --r-full: 999px;
+
+  --ease-out:     cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out:  cubic-bezier(0.65, 0, 0.25, 1);
+  --ease-curtain: cubic-bezier(0.76, 0, 0.24, 1);
+
+  --d-fast:  120ms;
+  --d-base:  200ms;
+  --d-slow:  320ms;
+  --d-panel: 360ms;
+}

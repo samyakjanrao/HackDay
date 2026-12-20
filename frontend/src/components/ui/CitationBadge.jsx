@@ -36,10 +36,10 @@ export default function CitationBadge({
         onClick={() => onClick?.(source)}
         aria-label={`Citation ${number}: ${source}`}
         className={clsx(
-          'ml-[4px] inline-flex h-[18px] min-w-[18px] items-center justify-center whitespace-nowrap rounded-[6px] px-1 font-mono text-[11px] font-semibold leading-none transition-colors duration-150 cursor-pointer align-[1px]',
+          'ml-[4px] inline-flex h-[20px] min-w-[20px] items-center justify-center whitespace-nowrap rounded-[6px] px-1.5 font-mono text-[11.5px] font-medium leading-none transition-colors duration-150 cursor-pointer align-[1px]',
           active
-            ? 'bg-accent text-white'
-            : 'bg-accent-soft text-accent hover:bg-accent-soft-hover',
+            ? 'border border-accent bg-accent text-on-accent'
+            : 'border border-[var(--accent-border,transparent)] bg-accent-soft text-accent hover:bg-accent-soft-hover',
         )}
       >
         {number}

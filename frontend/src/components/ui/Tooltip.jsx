@@ -94,9 +94,8 @@ export default function Tooltip({
               maxWidth,
               transform:
                 coords.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-              boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
             }}
-            className="pointer-events-none z-[80] rounded-[10px] border border-hairline bg-surface px-3 py-2 text-left text-[12px] leading-[17px] text-ink-700"
+            className="pointer-events-none z-[80] rounded-[10px] border border-hairline bg-surface px-3 py-2 text-left text-[12px] leading-[17px] text-ink-700 shadow-[var(--shadow-md)]"
           >
             {content}
           </span>,

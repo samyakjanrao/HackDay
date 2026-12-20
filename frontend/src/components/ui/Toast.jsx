@@ -20,11 +20,8 @@ export default function Toast({ toasts = [], onDismiss }) {
           <div
             key={toast.id}
             role="status"
-            style={{
-              boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-            }}
             className={clsx(
-              'animate-rise-in pointer-events-auto flex max-w-[360px] items-center gap-2.5 rounded-[10px] border bg-surface px-3.5 py-2.5 text-[13px] leading-[18px] text-ink-900',
+              'animate-rise-in pointer-events-auto flex max-w-[360px] items-center gap-2.5 rounded-[12px] border bg-surface px-3.5 py-2.5 text-[13px] leading-[18px] text-ink-900 shadow-[var(--shadow-md)]',
               toast.tone === 'error' ? 'border-danger/25' : 'border-hairline',
             )}
           >

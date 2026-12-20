@@ -1,39 +1,36 @@
 import clsx from 'clsx';
 
-const VARIANTS = {
-  primary:
-    'bg-accent text-white hover:bg-accent-hover border border-transparent disabled:opacity-45 disabled:hover:bg-accent',
-  secondary:
-    'bg-surface text-ink-900 border border-hairline-strong hover:bg-sunken disabled:opacity-45',
-  ghost:
-    'bg-transparent text-ink-700 border border-transparent hover:bg-ink-900/5 hover:text-ink-900 disabled:opacity-40',
-  danger:
-    'bg-danger-soft text-danger border border-danger/20 hover:bg-danger/10 disabled:opacity-45',
-};
-
-const SIZES = {
-  sm: 'h-8 px-2.5 text-[13px] gap-1.5 rounded-[8px]',
-  md: 'h-9 px-3.5 text-[14px] gap-2 rounded-[8px]',
-  icon: 'h-8 w-8 p-0 rounded-[8px] justify-center',
-};
-
 export default function Button({
+  children,
   variant = 'secondary',
   size = 'md',
   className,
+  disabled = false,
   type = 'button',
   ...props
 }) {
   return (
     <button
       type={type}
+      disabled={disabled}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center font-medium transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed select-none',
-        VARIANTS[variant] || VARIANTS.secondary,
-        SIZES[size] || SIZES.md,
+        'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background-color,border-color,color,transform,opacity] duration-150 ease-[var(--ease-out)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 active:scale-[0.985]',
+        size === 'sm' && 'h-[36px] rounded-[10px] px-3 text-[13px] leading-[18px]',
+        size === 'md' && 'h-[44px] rounded-[14px] px-4.5 text-[14.5px] leading-[20px]',
+        size === 'icon' && 'h-[40px] w-[40px] rounded-full p-0 sm:h-[40px] sm:w-[40px]',
+        variant === 'primary' &&
+          'bg-accent font-semibold text-on-accent shadow-[var(--shadow-xs)] hover:-translate-y-px hover:bg-accent-hover',
+        variant === 'secondary' &&
+          'border border-hairline-strong bg-surface text-ink-900 hover:bg-[var(--bg-hover)]',
+        variant === 'ghost' &&
+          'border border-transparent bg-transparent text-ink-700 hover:border-hairline hover:bg-[var(--bg-hover)] hover:text-ink-900',
+        variant === 'danger' &&
+          'border border-danger/25 bg-danger-soft text-danger hover:opacity-90',
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </button>
   );
 }

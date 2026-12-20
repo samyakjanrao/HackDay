@@ -5,12 +5,12 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Mail,
-  ShieldCheck,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { BrandLogo } from '../ui/BrandMark.jsx';
+import ThemeToggle from '../ui/ThemeToggle.jsx';
 import { useAuth } from '../../state/AuthContext.jsx';
+import InvestigatorScene from './InvestigatorScene.jsx';
 
 export default function AuthScreen() {
   const {
@@ -62,7 +62,7 @@ export default function AuthScreen() {
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setErrorMsg('Enter your investigator email address.');
+      setErrorMsg('Enter your email address.');
       return;
     }
 
@@ -124,221 +124,223 @@ export default function AuthScreen() {
         : 'Sign in';
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10 text-ink-900">
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface p-8 shadow-sm">
-        {/* Header */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between gap-3">
-            <BrandLogo markSize={24} />
-            <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-sunken px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-ink-500">
-              FOR06
-            </span>
-          </div>
-          <p className="mt-2.5 text-[13px] leading-[19px] text-ink-500">
-            Evidence-grounded forensic workspace · Per-investigator isolated sessions
-          </p>
-        </div>
+    <div className="relative grid min-h-dvh w-full grid-cols-1 bg-canvas text-ink-900 min-[960px]:grid-cols-[50%_50%]">
+      {/* Fixed top-right ThemeToggle */}
+      <div className="fixed top-5 right-5 z-30">
+        <ThemeToggle />
+      </div>
 
-        {/* Missing config banner */}
-        {!isSupabaseConfigured && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-2.5 rounded-[10px] border border-abstain-border bg-abstain-soft px-3.5 py-2.5 text-[12.5px] leading-[18px] text-abstain"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              Supabase environment variables are missing. Configure{' '}
-              <code className="font-mono text-[11.5px]">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono text-[11.5px]">VITE_SUPABASE_ANON_KEY</code>{' '}
-              in <code className="font-mono text-[11.5px]">frontend/.env</code>, then restart the dev server.
-            </span>
-          </div>
-        )}
-
-        {/* Session expiry notice */}
-        {isSupabaseConfigured && authNotice && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-2.5 rounded-[10px] border border-abstain-border bg-abstain-soft px-3.5 py-2.5 text-[12.5px] leading-[18px] text-abstain"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{authNotice}</span>
-          </div>
-        )}
-
-        {/* Mode toggle tabs */}
+      {/* LEFT EDITORIAL ILLUSTRATION PANEL (~50% desktop, hidden on mobile) */}
+      <aside className="relative hidden min-h-dvh flex-col overflow-hidden border-r border-hairline bg-sunken p-[40px] min-[960px]:flex min-[1200px]:p-[56px]">
         <div
-          role="tablist"
-          aria-label="Authentication mode"
-          className="mb-5 grid grid-cols-2 rounded-[10px] border border-hairline bg-sunken p-1"
+          className="reveal-item relative z-10 shrink-0"
+          style={{ '--i': 0 }}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signin'}
-            onClick={() => switchMode('signin')}
-            className={clsx(
-              'rounded-[7px] py-1.5 text-[13px] font-medium transition-colors cursor-pointer',
-              mode === 'signin'
-                ? 'bg-surface text-ink-900 shadow-[0_1px_2px_rgba(20,23,31,0.05)]'
-                : 'text-ink-500 hover:text-ink-900',
-            )}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
-            onClick={() => switchMode('signup')}
-            className={clsx(
-              'rounded-[7px] py-1.5 text-[13px] font-medium transition-colors cursor-pointer',
-              mode === 'signup'
-                ? 'bg-surface text-ink-900 shadow-[0_1px_2px_rgba(20,23,31,0.05)]'
-                : 'text-ink-500 hover:text-ink-900',
-            )}
-          >
-            Create account
-          </button>
+          <BrandLogo markSize={28} />
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div>
-            <label
-              htmlFor="auth-email"
-              className="mb-1.5 block text-[12.5px] font-medium text-ink-700"
-            >
-              Email address
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="investigator@agency.example"
-              disabled={submitting}
-              className="h-10 w-full rounded-[8px] border border-hairline bg-canvas px-3 text-[13.5px] text-ink-900 placeholder:text-ink-400 outline-none transition-colors focus:border-accent focus:bg-surface disabled:opacity-60"
-            />
-          </div>
+        <div className="relative z-0 flex min-h-0 flex-1 items-center justify-center pt-4">
+          <InvestigatorScene />
+        </div>
+      </aside>
 
-          {!isMagicMode && (
-            <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-[12.5px] font-medium text-ink-700"
-                >
-                  Password
-                </label>
-                {mode === 'signup' && (
-                  <span className="font-mono text-[10.5px] text-ink-400">
-                    Min 6 characters
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'Create a password' : 'Enter your password'}
-                  disabled={submitting}
-                  className="h-10 w-full rounded-[8px] border border-hairline bg-canvas pl-3 pr-10 text-[13.5px] text-ink-900 placeholder:text-ink-400 outline-none transition-colors focus:border-accent focus:bg-surface disabled:opacity-60"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-400 transition-colors hover:bg-sunken hover:text-ink-700 cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
+      {/* RIGHT AUTH PANEL (~50%, clean elevated card) */}
+      <main className="desk-wash desk-grain relative flex min-h-dvh flex-1 flex-col items-center justify-center px-5 py-12 sm:px-8">
+        <div className="reveal-item relative z-10 mb-8 flex min-[960px]:hidden" style={{ '--i': 0 }}>
+          <BrandLogo markSize={26} />
+        </div>
+        <div
+          style={{ '--i': 1 }}
+          className="reveal-item relative z-10 w-full max-w-[420px] rounded-[20px] border border-hairline bg-surface p-7 shadow-[var(--shadow-md)] sm:p-10"
+        >
+          <header>
+            <h1 className="display-md text-[32px] leading-[38px] text-ink-900">
+              {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+            </h1>
+            <p className="body-text mt-2 text-ink-500">
+              {mode === 'signin'
+                ? 'Sign in to continue your case work.'
+                : 'Set up an isolated workspace for your evidence.'}
+            </p>
+          </header>
 
-          {mode === 'signin' && (
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="text-[12px] text-ink-500">Sign-in method</span>
-              <div className="inline-flex rounded-[7px] border border-hairline bg-sunken p-0.5">
-                <button
-                  type="button"
-                  onClick={() => switchSignInMethod('password')}
-                  className={clsx(
-                    'rounded-[5px] px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer',
-                    signInMethod === 'password'
-                      ? 'bg-surface text-ink-900'
-                      : 'text-ink-500 hover:text-ink-900',
-                  )}
-                >
-                  Password
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchSignInMethod('magic')}
-                  className={clsx(
-                    'inline-flex items-center gap-1 rounded-[5px] px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer',
-                    signInMethod === 'magic'
-                      ? 'bg-surface text-ink-900'
-                      : 'text-ink-500 hover:text-ink-900',
-                  )}
-                >
-                  <Mail className="h-3 w-3" />
-                  Magic link
-                </button>
-              </div>
-            </div>
-          )}
-
-          {errorMsg && (
+          {!isSupabaseConfigured && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-[8px] border border-danger/20 bg-danger-soft px-3 py-2 text-[12.5px] leading-[18px] text-danger"
+              className="mt-6 flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[13px] leading-[20px] text-warning"
             >
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{errorMsg}</span>
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Configure <code className="mono-text">VITE_SUPABASE_URL</code> and{' '}
+                <code className="mono-text">VITE_SUPABASE_ANON_KEY</code> in{' '}
+                <code className="mono-text">frontend/.env</code>, then restart the dev server.
+              </span>
             </div>
           )}
 
-          {successMsg && (
+          {isSupabaseConfigured && authNotice && (
             <div
-              role="status"
-              className="flex items-start gap-2 rounded-[8px] border border-verified/20 bg-verified-soft px-3 py-2 text-[12.5px] leading-[18px] text-verified"
+              role="alert"
+              className="mt-6 flex items-start gap-2.5 rounded-[12px] bg-warning-soft px-4 py-3 text-[13px] leading-[20px] text-warning"
             >
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{successMsg}</span>
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{authNotice}</span>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting || !isSupabaseConfigured}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-accent px-4 text-[13.5px] font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{submitLabel}</span>
-          </button>
-        </form>
+          <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-5">
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="small-text mb-1.5 block font-medium text-ink-700"
+              >
+                Email
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                disabled={submitting}
+                className="h-[50px] w-full rounded-[12px] border border-hairline-strong bg-sunken/70 px-4 text-[16px] text-ink-900 placeholder:text-ink-400 outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_4px_var(--focus-ring)] disabled:opacity-55"
+              />
+            </div>
 
-        {/* Isolation note */}
-        <div className="mt-6 flex items-start gap-2 border-t border-hairline pt-4">
-          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-400" />
-          <p className="font-mono text-[11px] leading-[16px] text-ink-500">
-            Case workspaces, exhibits, and retrieval scopes are strictly isolated per authenticated account.
+            {!isMagicMode && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="auth-password"
+                    className="small-text block font-medium text-ink-700"
+                  >
+                    Password
+                  </label>
+                  {mode === 'signup' && (
+                    <span className="text-[12px] text-ink-400">Min 6 characters</span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'signup' ? 'Create a password' : 'Enter password'}
+                    disabled={submitting}
+                    className="h-[50px] w-full rounded-[12px] border border-hairline-strong bg-sunken/70 pl-4 pr-12 text-[16px] text-ink-900 placeholder:text-ink-400 outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_4px_var(--focus-ring)] disabled:opacity-55"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === 'signin' && (
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="small-text text-ink-400">Sign-in method</span>
+                <div className="inline-flex rounded-full border border-hairline bg-sunken p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => switchSignInMethod('password')}
+                    className={clsx(
+                      'rounded-full px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      signInMethod === 'password'
+                        ? 'bg-raised text-ink-900 shadow-[var(--shadow-xs)]'
+                        : 'text-ink-500 hover:text-ink-900',
+                    )}
+                  >
+                    Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchSignInMethod('magic')}
+                    className={clsx(
+                      'rounded-full px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      signInMethod === 'magic'
+                        ? 'bg-raised text-ink-900 shadow-[var(--shadow-xs)]'
+                        : 'text-ink-500 hover:text-ink-900',
+                    )}
+                  >
+                    Magic link
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[12px] bg-danger-soft px-4 py-3 text-[13px] leading-[20px] text-danger"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {successMsg && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-[12px] bg-verified-soft px-4 py-3 text-[13px] leading-[20px] text-verified"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            <div className="pt-1">
+              <button
+                type="submit"
+                disabled={submitting || !isSupabaseConfigured}
+                className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-accent px-5 text-[15px] font-semibold text-on-accent shadow-[var(--shadow-xs)] transition-[background-color,transform,opacity] duration-150 ease-[var(--ease-out)] hover:-translate-y-px hover:bg-accent-hover active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 cursor-pointer"
+              >
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{submitLabel}</span>
+              </button>
+            </div>
+          </form>
+
+          <p className="small-text mt-7 text-center text-ink-500">
+            {mode === 'signin' ? (
+              <>
+                New to ForensicQuery?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('signup')}
+                  className="font-medium text-accent hover:underline cursor-pointer"
+                >
+                  Create an account
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="font-medium text-accent hover:underline cursor-pointer"
+                >
+                  Sign in
+                </button>
+              </>
+            )}
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

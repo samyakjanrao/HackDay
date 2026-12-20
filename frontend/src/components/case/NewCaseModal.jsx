@@ -88,15 +88,11 @@ export default function NewCaseModal({ isOpen, existingCases = [], onClose, onCr
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-[#14171F]/28"
+        style={{ background: 'var(--bg-scrim)' }}
+        className="fixed inset-0"
       />
 
-      <div
-        style={{
-          boxShadow: '0 8px 30px rgba(20,23,31,.08), 0 1px 2px rgba(20,23,31,.04)',
-        }}
-        className="animate-rise-in relative z-10 w-full max-w-md rounded-2xl border border-hairline bg-surface p-6"
-      >
+      <div className="animate-rise-in relative z-10 w-full max-w-md rounded-[20px] border border-hairline bg-surface p-6 shadow-[var(--shadow-md)]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="eyebrow">New workspace</div>

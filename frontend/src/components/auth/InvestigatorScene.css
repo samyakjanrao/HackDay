@@ -1,0 +1,444 @@
+/* Theme-native inline SVG editorial illustration — zero hardcoded colors */
+
+.inv-scene {
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  display: block;
+  overflow: visible;
+}
+
+.inv-scene__arch-outer {
+  fill: none;
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+.inv-scene__arch-main {
+  fill: var(--bg-surface);
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inv-arch-enter 500ms var(--ease-out) both;
+}
+.inv-scene__horizon {
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+
+/* Pendant lamp + soft cobalt beam (no blur) */
+.inv-scene__cord {
+  stroke: var(--text-tertiary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.inv-scene__lamp-dome {
+  fill: var(--text-primary);
+}
+.inv-scene__beam-stop-top {
+  stop-color: var(--accent);
+  stop-opacity: 0.2;
+}
+[data-theme="dark"] .inv-scene__beam-stop-top,
+.dark .inv-scene__beam-stop-top {
+  stop-opacity: 0.26;
+}
+.inv-scene__beam-stop-bot {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+.inv-scene__beam {
+  animation:
+    inv-fade-in 600ms var(--ease-out) both,
+    inv-beam-breathe 7s var(--ease-in-out) 600ms infinite;
+}
+.inv-scene__beam-pool {
+  fill: var(--accent);
+  opacity: 0.1;
+}
+
+/* Desk */
+.inv-scene__desk-top {
+  fill: color-mix(in srgb, var(--text-primary) 14%, var(--bg-surface));
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+.inv-scene__desk-front {
+  fill: color-mix(in srgb, var(--bg-sunken) 85%, var(--bg-surface));
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+.inv-scene__desk-line {
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+/* Investigator figure (calm, no ambient motion) */
+.inv-scene__figure {
+  animation: inv-fade-in 300ms var(--ease-out) 120ms both;
+}
+.inv-scene__legs {
+  fill: color-mix(in srgb, var(--text-primary) 78%, var(--bg-canvas));
+}
+.inv-scene__coat {
+  fill: var(--text-primary);
+}
+.inv-scene__arm-back {
+  fill: color-mix(in srgb, var(--text-primary) 82%, var(--bg-canvas));
+}
+.inv-scene__shoe {
+  fill: var(--text-primary);
+}
+.inv-scene__lapel {
+  stroke: var(--bg-surface);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+.inv-scene__button {
+  fill: var(--bg-surface);
+  opacity: 0.5;
+}
+.inv-scene__collar {
+  fill: var(--accent);
+}
+.inv-scene__head {
+  fill: var(--bg-surface);
+  stroke: var(--text-primary);
+  stroke-width: 3;
+}
+.inv-scene__hair {
+  fill: var(--text-primary);
+}
+.inv-scene__ear {
+  fill: var(--text-primary);
+  opacity: 0.35;
+}
+.inv-scene__hand {
+  fill: var(--bg-surface);
+  stroke: var(--text-primary);
+  stroke-width: 2.5;
+}
+
+/* Magnifier */
+.inv-scene__mag-handle {
+  stroke: var(--text-primary);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.inv-scene__mag-lens {
+  fill: var(--accent-soft);
+  stroke: var(--text-primary);
+  stroke-width: 4;
+}
+.inv-scene__mag-glint {
+  fill: none;
+  stroke: var(--bg-surface);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0.45;
+  animation: inv-glint-breathe 6s var(--ease-in-out) infinite;
+}
+.inv-scene__mag-clue {
+  fill: var(--accent);
+  opacity: 0.7;
+}
+.inv-scene__mag-clue-sub {
+  fill: var(--border-strong);
+  opacity: 0.65;
+}
+
+/* Floating case sheets */
+.inv-scene__sheet-shadow {
+  fill: var(--text-primary);
+  opacity: 0.06;
+}
+.inv-scene__sheet-body {
+  fill: var(--bg-surface);
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+.inv-scene__bar {
+  fill: var(--border-strong);
+}
+.inv-scene__bar-soft {
+  fill: var(--border-hairline);
+}
+.inv-scene__bar-accent {
+  fill: var(--accent);
+}
+.inv-scene__highlight-strip {
+  fill: var(--accent-soft);
+}
+.inv-scene__cite-chip {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+.inv-scene__cite-one {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.inv-scene__pin {
+  fill: var(--seal);
+}
+.inv-scene__thread {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+  animation: inv-fade-in 500ms var(--ease-out) 360ms both;
+}
+
+.inv-scene__sheet-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation:
+    inv-sheet-enter 420ms var(--ease-out) 60ms both,
+    inv-float-a 8s var(--ease-in-out) 500ms infinite;
+}
+.inv-scene__sheet-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation:
+    inv-sheet-enter 420ms var(--ease-out) 150ms both,
+    inv-float-b 10s var(--ease-in-out) 600ms infinite;
+}
+.inv-scene__sheet-c {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation:
+    inv-sheet-enter 420ms var(--ease-out) 240ms both,
+    inv-float-c 9s var(--ease-in-out) 700ms infinite;
+}
+
+/* Scattered evidence graph echo nodes */
+.inv-scene__node-accent {
+  fill: var(--accent);
+  opacity: 0.45;
+}
+.inv-scene__node-muted {
+  fill: var(--border-strong);
+  opacity: 0.65;
+}
+.inv-scene__node-ring {
+  fill: var(--bg-surface);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+.inv-scene__drift-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: inv-drift-1 11s var(--ease-in-out) infinite;
+}
+.inv-scene__drift-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: inv-drift-2 13s var(--ease-in-out) infinite;
+}
+.inv-scene__drift-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: inv-drift-1 14s var(--ease-in-out) 2s infinite;
+}
+
+@keyframes inv-arch-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes inv-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes inv-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes inv-beam-breathe {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes inv-glint-breathe {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+@keyframes inv-float-a {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes inv-float-b {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+@keyframes inv-float-c {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes inv-drift-1 {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(4px, -6px);
+  }
+}
+@keyframes inv-drift-2 {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-4px, 5px);
+  }
+}
+
+/* Forensic evidence details: numbered markers, tags, photo card, excerpt, bag, constellation */
+.inv-scene__marker-body {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.inv-scene__marker-num {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.inv-scene__tag-body {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.inv-scene__tag-hole {
+  fill: var(--bg-canvas);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.inv-scene__tag-string {
+  fill: none;
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.inv-scene__photo-sky {
+  fill: var(--accent-soft);
+}
+.inv-scene__photo-hill {
+  fill: var(--border-strong);
+  opacity: 0.7;
+}
+.inv-scene__photo-sun {
+  fill: var(--accent);
+  opacity: 0.55;
+}
+.inv-scene__mini-lens {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.inv-scene__bag-strip {
+  fill: var(--seal);
+  opacity: 0.85;
+}
+.inv-scene__constellation {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.25;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+  opacity: 0.55;
+  animation: inv-dash-drift 20s linear infinite;
+}
+.inv-scene__detail-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inv-float-detail 9s var(--ease-in-out) infinite;
+}
+.inv-scene__detail-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inv-float-detail 11s var(--ease-in-out) 1.5s infinite;
+}
+.inv-scene__detail-c {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inv-float-detail 12s var(--ease-in-out) 0.8s infinite;
+}
+@keyframes inv-dash-drift {
+  to {
+    stroke-dashoffset: -64;
+  }
+}
+@keyframes inv-float-detail {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inv-scene,
+  .inv-scene * {
+    animation: none !important;
+  }
+}

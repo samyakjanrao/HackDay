@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ArrowLeft, Sparkles } from 'lucide-react';
+import { ArrowLeft, Highlighter } from 'lucide-react';
 import clsx from 'clsx';
 import ExcerptCard from './ExcerptCard.jsx';
 import { splitSourceId } from '../../lib/citations.js';
@@ -51,7 +51,7 @@ export default function Inspector({
                 : 'border-hairline bg-surface text-ink-500 hover:text-ink-900',
             )}
           >
-            <Sparkles className="h-3 w-3" />
+            <Highlighter className="h-3 w-3" />
             <span>Highlight entities</span>
           </button>
         </div>

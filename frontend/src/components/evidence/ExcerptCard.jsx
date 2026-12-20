@@ -120,7 +120,7 @@ export default function ExcerptCard({
                 type="button"
                 onClick={onReference}
                 title="Add read-only reference card in primary case"
-                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-amber/25 bg-amber-soft px-2 font-mono text-[10.5px] font-medium text-amber transition-colors hover:bg-[#F9ECCE] cursor-pointer"
+                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-accent/25 bg-accent-soft px-2 font-mono text-[10.5px] font-medium text-accent transition-colors hover:bg-accent-soft-hover cursor-pointer"
               >
                 <ArrowUpLeft className="h-3 w-3" />
                 <span>{referenceLabel}</span>
