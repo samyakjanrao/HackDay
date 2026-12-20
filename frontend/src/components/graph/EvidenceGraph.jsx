@@ -12,12 +12,25 @@ import {
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.5;
 
-const NodeCircle = memo(function NodeCircle({ node, pos, isSelected, onEnter, onLeave, onDown, onClick, onKey }) {
+const DRAG_THRESHOLD_PX = 5;
+
+function resolveDocIconKind(node) {
+  const ft = String(node.fileType || '').toLowerCase();
+  const label = String(node.label || '').toLowerCase();
+  if (ft === 'image' || /\.(png|jpe?g|webp|gif|svg)$/.test(label)) return 'image';
+  if (ft === 'audio' || /\.(mp3|wav|m4a|webm|ogg)$/.test(label)) return 'audio';
+  if (label.endsWith('.pdf') || ft === 'pdf') return 'pdf';
+  return 'doc';
+}
+
+const NodeCircle = memo(function NodeCircle({ node, pos, index, totalCount, isSelected, onEnter, onLeave, onDown, onKey }) {
   const r = nodeRadius(node.type);
   const isCase = node.type === 'case';
   const isDoc = node.type === 'document';
   const cls = isCase ? 'eg-circle--case' : isDoc ? 'eg-circle--document' : 'eg-circle--entity';
   const label = `${node.label} (${node.type})`;
+  const docKind = isDoc ? resolveDocIconKind(node) : null;
+  const enterDelay = totalCount <= 80 ? `${Math.min(index, 30) * 10}ms` : '0ms';
 
   return (
     <g
@@ -31,21 +44,46 @@ const NodeCircle = memo(function NodeCircle({ node, pos, isSelected, onEnter, on
       onMouseEnter={() => onEnter(node.id)}
       onMouseLeave={onLeave}
       onPointerDown={(e) => onDown(e, node.id)}
-      onClick={(e) => { e.stopPropagation(); onClick(node.id); }}
       onKeyDown={(e) => onKey(e, node.id)}
       className={isSelected ? 'eg-node is-selected' : 'eg-node'}
     >
       <title>{label}</title>
-      <circle r={r + 10} className="eg-hit" />
-      <circle r={r + 2.5} className="eg-halo" />
-      <circle r={r} className={cls} />
-      {isCase && <circle r={6} className="eg-glyph--case" />}
-      {isDoc && (
-        <g className="eg-glyph--file">
-          <path d="M -4.5 -6 L 1.5 -6 L 5 -2.5 L 5 6 L -4.5 6 Z" />
-          <path d="M 1.5 -6 L 1.5 -2.5 L 5 -2.5" />
-        </g>
-      )}
+      <g className={totalCount <= 80 ? 'eg-node__enter' : undefined} style={totalCount <= 80 ? { '--eg-delay': enterDelay } : undefined}>
+        <circle r={r + 10} className="eg-hit" />
+        <circle r={r + 7} className="eg-pulse" />
+        <circle r={r + 4} className="eg-halo" />
+        <circle r={r} className={cls} />
+        <path
+          d={`M ${-(r * 0.62).toFixed(1)} ${-(r * 0.42).toFixed(1)} A ${(r - 1.5).toFixed(1)} ${(r - 1.5).toFixed(1)} 0 0 1 ${(r * 0.62).toFixed(1)} ${-(r * 0.42).toFixed(1)}`}
+          className="eg-inner-hi"
+        />
+        {isCase && <circle r={6} className="eg-glyph--case" />}
+        {isDoc && docKind === 'image' && (
+          <g className="eg-glyph--file">
+            <rect x="-6" y="-5" width="12" height="10" rx="1.5" />
+            <circle cx="-2.5" cy="-1.8" r="1.1" />
+            <path d="M -5.2 3.6 L -1.2 -0.2 L 1.6 2.4 L 3.4 0.8 L 5.4 3.6" />
+          </g>
+        )}
+        {isDoc && docKind === 'audio' && (
+          <g className="eg-glyph--file">
+            <path d="M -5 -2 L -5 2 M -1.8 -4.8 L -1.8 4.8 M 1.6 -3.2 L 1.6 3.2 M 5 -1.6 L 5 1.6" />
+          </g>
+        )}
+        {isDoc && docKind === 'pdf' && (
+          <g className="eg-glyph--file">
+            <path d="M -4.5 -6 L 1.5 -6 L 5 -2.5 L 5 6 L -4.5 6 Z" />
+            <path d="M 1.5 -6 L 1.5 -2.5 L 5 -2.5" />
+            <path d="M -2.2 1.2 L 2.4 1.2 M -2.2 3.4 L 1.2 3.4" />
+          </g>
+        )}
+        {isDoc && docKind === 'doc' && (
+          <g className="eg-glyph--file">
+            <path d="M -4.5 -6 L 1.5 -6 L 5 -2.5 L 5 6 L -4.5 6 Z" />
+            <path d="M 1.5 -6 L 1.5 -2.5 L 5 -2.5" />
+          </g>
+        )}
+      </g>
     </g>
   );
 });
@@ -54,6 +92,11 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
   const rootRef = useRef(null);
   const svgRef = useRef(null);
   const dragRef = useRef(null);
+  const positionsRef = useRef({});
+  const viewRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const dialogRef = useRef(null);
+  const lastFocusedNodeIdRef = useRef(null);
+  const openedByUserRef = useRef(false);
   const tipTimerRef = useRef(null);
   const animTimerRef = useRef(null);
   const resizeTimerRef = useRef(null);
@@ -65,6 +108,9 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
   const [isAnimating, setIsAnimating] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [tipId, setTipId] = useState(null);
+
+  useEffect(() => { positionsRef.current = positions; }, [positions]);
+  useEffect(() => { viewRef.current = view; }, [view]);
 
   // Memoized base layout + adjacency
   const sig = useMemo(() => `${nodes.map((n) => n.id).join('|')}::${edges.map((e) => e.id).join('|')}`, [nodes, edges]);
@@ -128,8 +174,9 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
       if (resizeTimerRef.current) clearTimeout(resizeTimerRef.current);
       resizeTimerRef.current = setTimeout(() => {
         const next = { w: Math.round(rect.width), h: Math.round(rect.height) };
+        const resizing = Boolean(document.querySelector('[data-resizing="true"]'));
         setSize(next);
-        fitToPositions(basePositions, next, true);
+        fitToPositions(basePositions, next, !resizing);
       }, 120);
     });
     ro.observe(el);
@@ -180,18 +227,60 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
 
   useEffect(() => { applyHighlight(selectedId); }, [selectedId, nodes, edges, applyHighlight]);
 
-  const clearSelection = useCallback(() => {
+  const clearSelection = useCallback((restoreFocus = false) => {
     if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
+    const prevNodeId = lastFocusedNodeIdRef.current;
+    openedByUserRef.current = false;
     setSelectedId(null);
     setTipId(null);
     applyHighlight(null);
+    if (restoreFocus && prevNodeId) {
+      requestAnimationFrame(() => {
+        const el = svgRef.current?.querySelector(`[data-node-id="${CSS.escape ? CSS.escape(prevNodeId) : prevNodeId}"]`);
+        el?.focus?.({ preventScroll: true });
+      });
+    }
+    lastFocusedNodeIdRef.current = null;
   }, [applyHighlight]);
 
+  // Capture-phase Escape closes the node inspector before the parent modal closes
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && (selectedId || tipId)) clearSelection(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onKey = (e) => {
+      if (e.key === 'Escape' && (selectedId || tipId)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        clearSelection(Boolean(selectedId));
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [selectedId, tipId, clearSelection]);
+
+  // Move focus into inspector dialog when a node is explicitly selected
+  useEffect(() => {
+    if (selectedId && openedByUserRef.current && dialogRef.current) {
+      const target = dialogRef.current.querySelector('[data-inspector-focus]') || dialogRef.current;
+      requestAnimationFrame(() => target?.focus?.({ preventScroll: true }));
+    }
+  }, [selectedId]);
+
+  const selectNode = useCallback((id) => {
+    if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
+    const strId = String(id);
+    setSelectedId((prev) => {
+      const next = prev === strId ? null : strId;
+      if (next) {
+        lastFocusedNodeIdRef.current = next;
+        openedByUserRef.current = true;
+      } else {
+        openedByUserRef.current = false;
+        lastFocusedNodeIdRef.current = null;
+      }
+      setTipId(next);
+      return next;
+    });
+  }, []);
 
   const handleEnter = useCallback((id) => {
     if (selectedId || dragRef.current) return;
@@ -207,38 +296,56 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
     setTipId(null);
   }, [selectedId, applyHighlight]);
 
-  const handleSelect = useCallback((id) => {
-    if (dragRef.current?.moved) return;
-    if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
-    setSelectedId((prev) => {
-      const next = prev === id ? null : id;
-      setTipId(next);
-      return next;
-    });
-  }, []);
-
   const handleNodeKey = useCallback((e, id) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      setSelectedId((prev) => { const next = prev === id ? null : id; setTipId(next); return next; });
+      e.stopPropagation();
+      selectNode(id);
+    }
+  }, [selectNode]);
+
+  // Pointer model: single source of truth for click vs drag vs pan (never rely on native click)
+  const handleNodeDown = useCallback((e, id) => {
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
+    e.stopPropagation();
+    const p = positionsRef.current[id];
+    if (!p) return;
+    dragRef.current = {
+      kind: 'node',
+      id: String(id),
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: p.x,
+      oy: p.y,
+      moved: false,
+      pointerId: e.pointerId,
+    };
+    try {
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointerId
     }
   }, []);
 
-  // Pointer drag node or pan background
-  const handleNodeDown = useCallback((e, id) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    const p = positions[id];
-    if (!p) return;
-    dragRef.current = { kind: 'node', id, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y, moved: false };
-    svgRef.current?.setPointerCapture?.(e.pointerId);
-  }, [positions]);
-
   const handleBgDown = (e) => {
-    if (e.button !== 0 || e.target.closest?.('[data-node-id]')) return;
-    dragRef.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y, moved: false };
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
+    if (e.target !== svgRef.current && e.target?.dataset?.bg !== 'true') return;
+    const v = viewRef.current;
+    dragRef.current = {
+      kind: 'pan',
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: v.x,
+      oy: v.y,
+      moved: false,
+      pointerId: e.pointerId,
+    };
     setIsPanning(true);
-    svgRef.current?.setPointerCapture?.(e.pointerId);
+    try {
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointerId
+    }
   };
 
   const handleMove = (e) => {
@@ -246,22 +353,47 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
     if (!d) return;
     const dx = e.clientX - d.sx;
     const dy = e.clientY - d.sy;
-    if (Math.hypot(dx, dy) > 4) d.moved = true;
+    if (!d.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) d.moved = true;
+    if (!d.moved) return;
     if (d.kind === 'pan') {
       setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
     } else {
+      const zoom = viewRef.current.zoom || 1;
       setPositions((prev) => ({
         ...prev,
-        [d.id]: { x: d.ox + dx / view.zoom, y: d.oy + dy / view.zoom },
+        [d.id]: { x: d.ox + dx / zoom, y: d.oy + dy / zoom },
       }));
     }
   };
 
-  const handleUp = () => {
+  const handleUp = (e) => {
     const d = dragRef.current;
+    dragRef.current = null;
     setIsPanning(false);
-    if (d && d.kind === 'pan' && !d.moved) clearSelection();
-    setTimeout(() => { dragRef.current = null; }, 0);
+    if (d?.pointerId != null) {
+      try {
+        if (svgRef.current?.hasPointerCapture?.(d.pointerId)) {
+          svgRef.current.releasePointerCapture(d.pointerId);
+        }
+      } catch {
+        // Ignore capture release errors
+      }
+    }
+    if (!d) return;
+    if (e?.type === 'pointercancel') return;
+    if (d.kind === 'node' && !d.moved) {
+      e?.stopPropagation?.();
+      selectNode(d.id);
+    } else if (d.kind === 'pan' && !d.moved) {
+      clearSelection(false);
+    }
+  };
+
+  const handleLostCapture = (e) => {
+    if (dragRef.current && dragRef.current.pointerId === e.pointerId) {
+      dragRef.current = null;
+      setIsPanning(false);
+    }
   };
 
   const handleWheel = (e) => {
@@ -334,6 +466,7 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
         onPointerMove={handleMove}
         onPointerUp={handleUp}
         onPointerCancel={handleUp}
+        onLostPointerCapture={handleLostCapture}
         onWheel={handleWheel}
         className={isPanning ? 'eg-svg is-panning' : 'eg-svg'}
       >
@@ -347,16 +480,17 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
           })}
 
           {/* Circle nodes */}
-          {nodes.map((n) => positions[n.id] && (
+          {nodes.map((n, idx) => positions[n.id] && (
             <NodeCircle
               key={n.id}
               node={n}
               pos={positions[n.id]}
+              index={idx}
+              totalCount={nodes.length}
               isSelected={n.id === selectedId}
               onEnter={handleEnter}
               onLeave={handleLeave}
               onDown={handleNodeDown}
-              onClick={handleSelect}
               onKey={handleNodeKey}
             />
           ))}
@@ -406,36 +540,63 @@ export default function EvidenceGraph({ nodes = [], edges = [], onViewInInspecto
 
       {tipNode && tipPos && (
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-label={`Details for ${tipNode.label}`}
           style={{
-            left: `${Math.round(Math.max(16, Math.min(size.w - 276, tipPos.x + 24)))}px`,
-            top: `${Math.round(Math.max(16, Math.min(size.h - 160, tipPos.y - 24)))}px`,
+            left: `${Math.round(Math.max(16, Math.min(size.w - 284, tipPos.x + 24)))}px`,
+            top: `${Math.round(Math.max(16, Math.min(size.h - 210, tipPos.y - 24)))}px`,
           }}
-          className="eg-tooltip"
+          className="eg-tooltip outline-none"
         >
-          <div className="flex items-start justify-between gap-2">
-            <span className="label-text text-accent">{tipNode.type}</span>
-            {selectedId && (
-              <button type="button" onClick={clearSelection} aria-label="Close tooltip" className="rounded-full p-0.5 text-ink-400 hover:text-ink-900 cursor-pointer"><X className="h-3.5 w-3.5" /></button>
+          <div key={tipNode.id} className="eg-tooltip__body">
+            <div className="flex items-start justify-between gap-2">
+              <span className="label-text pt-1 text-accent">{tipNode.type}</span>
+              {selectedId && (
+                <button
+                  type="button"
+                  data-inspector-focus
+                  onClick={() => clearSelection(true)}
+                  aria-label="Close inspector"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <p className="mono-text mt-1 break-words text-[13px] font-semibold leading-[19px] text-ink-900">
+              {tipNode.label}
+            </p>
+            <dl className="eg-meta mt-3">
+              {tipNode.evidenceId && (
+                <div className="eg-meta__row">
+                  <dt>Exhibit ID</dt>
+                  <dd>{tipNode.evidenceId}</dd>
+                </div>
+              )}
+              {tipNode.fileType && (
+                <div className="eg-meta__row">
+                  <dt>Type</dt>
+                  <dd>{tipNode.fileType.toUpperCase()}</dd>
+                </div>
+              )}
+              <div className="eg-meta__row">
+                <dt>Links</dt>
+                <dd>{tipNode.degree}</dd>
+              </div>
+            </dl>
+            {inspectable && onViewInInspector && (
+              <button
+                type="button"
+                onClick={() => onViewInInspector(inspectable.source, inspectable)}
+                className="eg-inspector-btn mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[var(--r-sm)] border border-hairline bg-sunken px-3 text-[12.5px] font-medium text-ink-900 hover:border-accent hover:bg-accent-soft hover:text-accent cursor-pointer"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>View in Inspector</span>
+              </button>
             )}
           </div>
-          <p className="mono-text mt-1 break-words text-[12px] text-ink-900">{tipNode.label}</p>
-          <p className="small-text mt-1.5 text-ink-500 tabular-nums">
-            {tipNode.evidenceId ? `${tipNode.evidenceId} · ` : ''}
-            {tipNode.fileType ? `${tipNode.fileType.toUpperCase()} · ` : ''}
-            {tipNode.degree} {tipNode.degree === 1 ? 'connection' : 'connections'}
-          </p>
-          {inspectable && onViewInInspector && (
-            <button
-              type="button"
-              onClick={() => onViewInInspector(inspectable.source, inspectable)}
-              className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-hairline bg-sunken px-3 text-[12px] font-medium text-ink-900 hover:border-accent hover:bg-accent-soft hover:text-accent cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>View in Inspector</span>
-            </button>
-          )}
         </div>
       )}
     </div>

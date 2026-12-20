@@ -14,9 +14,9 @@ export default function Button({
       type={type}
       disabled={disabled}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background-color,border-color,color,transform,opacity] duration-150 ease-[var(--ease-out)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 active:scale-[0.985]',
-        size === 'sm' && 'h-[36px] rounded-[10px] px-3 text-[13px] leading-[18px]',
-        size === 'md' && 'h-[44px] rounded-[14px] px-4.5 text-[14.5px] leading-[20px]',
+        'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background-color,border-color,color,transform,opacity] duration-[140ms] ease-[var(--m-ease-out)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 disabled:active:scale-100 active:scale-[0.98]',
+        size === 'sm' && 'h-[36px] rounded-[var(--r-sm)] px-3 text-[13px] leading-[18px]',
+        size === 'md' && 'h-[44px] rounded-[var(--r-md)] px-4.5 text-[14.5px] leading-[20px]',
         size === 'icon' && 'h-[40px] w-[40px] rounded-full p-0 sm:h-[40px] sm:w-[40px]',
         variant === 'primary' &&
           'bg-accent font-semibold text-on-accent shadow-[var(--shadow-xs)] hover:-translate-y-px hover:bg-accent-hover',

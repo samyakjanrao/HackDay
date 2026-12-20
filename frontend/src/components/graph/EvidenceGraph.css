@@ -1,7 +1,71 @@
 /* Simple, spacious, 100% token-driven Evidence Graph */
 
+@keyframes eg-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+@keyframes eg-edge-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes eg-node-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes eg-edge-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes eg-inspector-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes eg-inspector-swap {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .eg-root {
-  --eg-dot: color-mix(in srgb, var(--border-hairline) 60%, transparent);
+  --eg-dot: color-mix(in srgb, var(--border-hairline) 65%, transparent);
+  --eg-node-shadow:
+    drop-shadow(0 1px 1.5px color-mix(in srgb, var(--text-primary) 8%, transparent))
+    drop-shadow(0 6px 14px color-mix(in srgb, var(--text-primary) 8%, transparent));
+  --eg-inner-hi: color-mix(in srgb, var(--text-primary) 6%, var(--bg-surface));
   position: relative;
   width: 100%;
   height: 100%;
@@ -9,15 +73,23 @@
   overflow: hidden;
   background-color: var(--bg-surface);
 }
+
+[data-theme="dark"] .eg-root,
+.dark .eg-root {
+  --eg-node-shadow: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 22%, transparent));
+  --eg-inner-hi: color-mix(in srgb, var(--text-primary) 10%, var(--bg-surface));
+}
+
 .eg-dots {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background-image: radial-gradient(var(--eg-dot) 1px, transparent 1px);
   background-size: 28px 28px;
-  -webkit-mask-image: radial-gradient(ellipse 88% 84% at 50% 50%, var(--text-primary) 55%, transparent 100%);
-  mask-image: radial-gradient(ellipse 88% 84% at 50% 50%, var(--text-primary) 55%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse at center, var(--text-primary) 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, var(--text-primary) 55%, transparent 100%);
 }
+
 .eg-svg {
   position: relative;
   z-index: 1;
@@ -39,15 +111,23 @@
 .eg-edge {
   fill: none;
   stroke: var(--border-strong);
-  stroke-opacity: 0.8;
+  stroke-opacity: 0.7;
   stroke-width: 1.25;
   stroke-linecap: round;
-  transition: opacity 160ms var(--ease-out), stroke 160ms var(--ease-out), stroke-width 160ms var(--ease-out);
+  pointer-events: none;
+  animation: eg-edge-in 240ms var(--ease-out) 160ms both;
+  transition:
+    opacity 180ms var(--ease-out),
+    stroke 200ms var(--ease-out),
+    stroke-opacity 200ms var(--ease-out),
+    stroke-width 200ms var(--ease-out);
 }
 .eg-edge[data-state="active"] {
   stroke: var(--accent);
   stroke-opacity: 1;
   stroke-width: 2;
+  stroke-dasharray: 4 8;
+  animation: eg-edge-flow 1.6s linear infinite;
 }
 .eg-edge[data-state="dim"] {
   opacity: 0.35;
@@ -57,7 +137,7 @@
 .eg-node {
   cursor: grab;
   outline: none;
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 180ms var(--ease-out);
 }
 .eg-node:active {
   cursor: grabbing;
@@ -66,48 +146,87 @@
 .eg-label[data-state="dim"] {
   opacity: 0.35;
 }
+.eg-node__enter {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: eg-node-in 260ms var(--ease-out) var(--eg-delay, 0ms) both;
+  transition: transform 160ms var(--ease-out);
+}
+.eg-node:hover .eg-node__enter {
+  transform: scale(1.06);
+}
 .eg-label {
   pointer-events: none;
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 180ms var(--ease-out);
 }
+
+.eg-pulse {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.eg-node.is-selected .eg-pulse {
+  will-change: transform, opacity;
+  animation: eg-pulse-ring 2.2s var(--ease-out) infinite;
+}
+
 .eg-halo {
   fill: none;
   stroke: var(--focus-ring);
-  stroke-width: 5;
+  stroke-width: 4;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 150ms var(--ease-out);
+  transition: opacity 160ms var(--ease-out);
 }
 .eg-node.is-selected .eg-halo,
 .eg-node:focus-visible .eg-halo {
   opacity: 1;
 }
+
 .eg-circle--case {
   fill: var(--accent);
   stroke: var(--accent-hover);
   stroke-width: 2;
+  filter: var(--eg-node-shadow);
+  transition: stroke 160ms var(--ease-out), stroke-width 160ms var(--ease-out);
 }
 .eg-circle--document {
   fill: var(--bg-surface);
   stroke: var(--border-strong);
   stroke-width: 1.5;
+  filter: var(--eg-node-shadow);
+  transition: stroke 160ms var(--ease-out), stroke-width 160ms var(--ease-out);
 }
 .eg-circle--entity {
   fill: var(--accent-soft);
   stroke: var(--accent);
   stroke-width: 1.5;
+  filter: var(--eg-node-shadow);
+  transition: stroke 160ms var(--ease-out), stroke-width 160ms var(--ease-out);
 }
-.eg-node:hover .eg-circle--document,
-.eg-node[data-state="active"] .eg-circle--document {
-  stroke: var(--accent);
+.eg-inner-hi {
+  fill: none;
+  stroke: var(--eg-inner-hi);
+  stroke-width: 1;
+  stroke-linecap: round;
+  pointer-events: none;
 }
 .eg-node.is-selected .eg-circle--document,
 .eg-node.is-selected .eg-circle--entity {
   stroke: var(--accent);
   stroke-width: 2.5;
 }
+.eg-node:hover .eg-circle--document,
+.eg-node[data-state="active"] .eg-circle--document {
+  stroke: var(--accent);
+}
 .eg-glyph--case {
   fill: var(--accent-on);
+  pointer-events: none;
 }
 .eg-glyph--file {
   fill: none;
@@ -115,23 +234,30 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+  pointer-events: none;
 }
 .eg-hit {
   fill: transparent;
 }
 .eg-pill-bg {
-  fill: color-mix(in srgb, var(--bg-canvas) 92%, transparent);
+  fill: color-mix(in srgb, var(--bg-canvas) 94%, transparent);
   stroke: var(--border-hairline);
   stroke-width: 1;
+  pointer-events: none;
 }
 .eg-pill-text {
   fill: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
+  paint-order: stroke;
+  stroke: var(--bg-canvas);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
-/* Controls capsule, one-line legend & tooltip */
+/* Floating controls capsule & legend */
 .eg-controls {
   position: absolute;
   right: 16px;
@@ -141,15 +267,16 @@
   flex-direction: column;
   gap: 2px;
   padding: 4px;
+  pointer-events: none;
   border-radius: var(--r-full);
   border: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
   box-shadow: var(--shadow-sm);
 }
 .eg-controls button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
   width: 36px;
   height: 36px;
   border: 0;
@@ -157,27 +284,36 @@
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background-color var(--d-fast) var(--ease-out),
+    color var(--d-fast) var(--ease-out),
+    transform var(--d-fast) var(--ease-out);
 }
 .eg-controls button:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+.eg-controls button:active:not(:disabled) {
+  transform: scale(0.96);
+}
 .eg-controls button:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
+
 .eg-legend {
   position: absolute;
   left: 16px;
   bottom: 16px;
   z-index: 10;
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 7px 12px;
-  border-radius: var(--r-full);
+  border-radius: var(--r-md);
   border: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
   box-shadow: var(--shadow-sm);
   font-size: 11.5px;
   color: var(--text-secondary);
@@ -196,18 +332,60 @@
 .eg-dot--doc { background: var(--bg-surface); border: 1.5px solid var(--border-strong); }
 .eg-dot--entity { background: var(--accent-soft); border: 1.5px solid var(--accent); }
 
+/* Inspector detail card */
 .eg-tooltip {
   position: absolute;
   z-index: 20;
-  width: 260px;
+  width: 268px;
   max-width: calc(100% - 32px);
-  padding: 12px;
-  border-radius: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
   border: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
+  animation: eg-inspector-in 260ms var(--ease-out) both;
 }
+.eg-tooltip__body {
+  animation: eg-inspector-swap 160ms var(--ease-out) both;
+}
+.eg-meta {
+  margin-bottom: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.eg-meta__row {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.eg-meta__row dt {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.eg-meta__row dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  text-align: right;
+  word-break: break-word;
+}
+.eg-inspector-btn {
+  transition:
+    background-color var(--d-fast) var(--ease-out),
+    border-color var(--d-fast) var(--ease-out),
+    color var(--d-fast) var(--ease-out),
+    transform var(--d-fast) var(--ease-out);
+}
+.eg-inspector-btn:active {
+  transform: scale(0.98);
+}
+
 .eg-empty {
   display: flex;
   flex-direction: column;
@@ -232,8 +410,33 @@
   .eg-view.is-animating,
   .eg-edge,
   .eg-node,
+  .eg-node__enter,
   .eg-label,
-  .eg-halo {
-    transition: none !important;
+  .eg-halo,
+  .eg-circle--case,
+  .eg-circle--document,
+  .eg-circle--entity,
+  .eg-controls button,
+  .eg-inspector-btn {
+    transition-duration: 0.01ms !important;
+  }
+  .eg-node__enter,
+  .eg-edge,
+  .eg-edge[data-state="active"],
+  .eg-node.is-selected .eg-pulse,
+  .eg-tooltip,
+  .eg-tooltip__body {
+    animation: none !important;
+    will-change: auto !important;
+  }
+  .eg-edge[data-state="active"] {
+    stroke-dasharray: none;
+  }
+  .eg-node.is-selected .eg-pulse {
+    opacity: 0.4;
+    transform: none;
+  }
+  .eg-node:hover .eg-node__enter {
+    transform: none;
   }
 }

@@ -101,11 +101,11 @@ export default function StagedFiles({
 
       {/* Progress Line */}
       {isUploading && (
-        <div className="space-y-1.5">
+        <div className="m-state-fade space-y-1.5">
           <div className="h-[2px] w-full overflow-hidden rounded-full bg-hairline">
-            <div className="fq-progress-indeterminate h-full w-1/3 rounded-full bg-accent" />
+            <div className="fq-progress-indeterminate h-full w-1/3 rounded-full bg-accent transition-transform duration-200 ease-linear" />
           </div>
-          <p aria-live="polite" className="text-[12px] text-ink-500">
+          <p key={phaseIdx} aria-live="polite" className="m-state-fade text-[12px] text-ink-500">
             {statusSteps[phaseIdx]}
           </p>
         </div>

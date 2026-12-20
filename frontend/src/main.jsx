@@ -3,6 +3,7 @@ import '@fontsource/instrument-serif/400-italic.css';
 import '@fontsource-variable/instrument-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './styles/tokens.css';
+import './styles/motion.css';
 import './styles/base.css';
 import './index.css';
 

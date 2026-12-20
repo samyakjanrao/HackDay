@@ -135,10 +135,10 @@ export default function AnswerBlock({
                   }
                   onClick={() => onCitationClick(item.source, message, parsed.orderedSources)}
                   className={clsx(
-                    'flex w-full flex-col rounded-[14px] border px-3.5 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 cursor-pointer',
+                    'm-chip-lift flex w-full flex-col rounded-[var(--r-md)] border px-3.5 py-3 text-left cursor-pointer',
                     isHighlighted
                       ? 'border-accent bg-accent-soft shadow-[var(--shadow-xs)]'
-                      : 'border-hairline bg-surface hover:border-hairline-strong hover:bg-[var(--bg-hover)]',
+                      : 'border-hairline bg-surface hover:bg-[var(--bg-hover)]',
                   )}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
@@ -192,10 +192,10 @@ export default function AnswerBlock({
                 }
                 aria-label={isThisTurn ? 'Stop listening to answer' : 'Listen to answer'}
                 className={clsx(
-                  'inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors cursor-pointer',
+                  'm-chip-lift inline-flex h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium cursor-pointer',
                   isThisTurn
                     ? 'border-accent/30 bg-accent-soft text-accent hover:bg-accent-soft-hover'
-                    : 'border-hairline bg-surface text-ink-700 hover:border-hairline-strong hover:bg-[var(--bg-hover)] hover:text-ink-900',
+                    : 'border-hairline bg-surface text-ink-700 hover:bg-[var(--bg-hover)] hover:text-ink-900',
                 )}
               >
                 {isThisTurn ? (

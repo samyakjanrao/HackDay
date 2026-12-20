@@ -272,8 +272,8 @@ export default function CaseHub({
 
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
                   {/* Pill search with live "/" shortcut */}
-                  <div className="relative w-full sm:w-[260px]">
-                    <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-ink-400" />
+                  <div className="m-search-shell relative flex h-[44px] w-full items-center rounded-full border border-hairline-strong bg-surface sm:w-[260px]">
+                    <Search className="m-search-icon pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-ink-400" />
                     <input
                       ref={searchInputRef}
                       type="text"
@@ -287,21 +287,21 @@ export default function CaseHub({
                       }}
                       placeholder="Search cases"
                       aria-label="Search cases"
-                      className="h-[44px] w-full rounded-full border border-hairline-strong bg-surface pl-10 pr-10 text-[16px] text-ink-900 placeholder:text-ink-400 outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_5px_var(--focus-ring)] sm:text-[14px]"
+                      className="h-full w-full rounded-full bg-transparent pl-10 pr-10 text-[16px] text-ink-900 placeholder:text-ink-400 outline-none sm:text-[14px]"
                     />
                     {searchQuery ? (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
-                        className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
+                        className="m-state-fade absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-ink-900 cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     ) : (
                       <kbd
                         aria-hidden="true"
-                        className="mono-text pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-[6px] border border-hairline bg-sunken px-1.5 py-0.5 text-[11px] leading-none text-ink-400 sm:inline-flex"
+                        className="m-state-fade mono-text pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-[var(--r-xs)] border border-hairline bg-sunken px-1.5 py-0.5 text-[11px] leading-none text-ink-400 sm:inline-flex"
                       >
                         /
                       </kbd>
@@ -309,12 +309,12 @@ export default function CaseHub({
                   </div>
 
                   {/* Styled native sort select */}
-                  <div className="relative w-full sm:w-auto">
+                  <div className="m-search-shell relative w-full rounded-[var(--r-md)] border border-hairline-strong bg-surface sm:w-auto">
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
                       aria-label="Sort cases"
-                      className="h-[44px] w-full appearance-none rounded-[14px] border border-hairline-strong bg-surface pl-4 pr-9 text-[14px] font-medium text-ink-900 outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:shadow-[0_0_0_5px_var(--focus-ring)] cursor-pointer sm:w-auto"
+                      className="h-[44px] w-full appearance-none rounded-[var(--r-md)] bg-transparent pl-4 pr-9 text-[14px] font-medium text-ink-900 outline-none cursor-pointer sm:w-auto"
                     >
                       {SORT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -324,7 +324,7 @@ export default function CaseHub({
                     </select>
                     <ChevronDown
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-ink-400"
+                      className="m-search-icon pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-ink-400"
                     />
                   </div>
                 </div>
@@ -371,21 +371,28 @@ export default function CaseHub({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+                  <div
+                    key={searchQuery.trim() ? `filter-${sortBy}` : `full-${sortBy}`}
+                    className={clsx(
+                      'grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4',
+                      searchQuery.trim() && 'm-list-fade',
+                    )}
+                  >
                     {visibleCases.map((c, idx) => {
                       const isFeatured = showFeaturedFirst && idx === 0;
                       const fileCount = c.files?.length || 0;
                       const dateStr = formatCaseDate(c.updatedAt);
                       const caseCode = deriveCaseCode(c.id);
                       const displayName = c.caseName || c.title;
-                      const staggerDelay = idx < 8 ? `${idx * 35}ms` : '0ms';
+                      const isFiltering = Boolean(searchQuery.trim());
 
                       return (
                         <div
                           key={c.id}
-                          style={{ animationDelay: staggerDelay }}
+                          style={!isFiltering ? { '--i': idx } : undefined}
                           className={clsx(
-                            'group animate-rise-in relative rounded-[20px] border transition-[transform,border-color,box-shadow,background-color] duration-200 ease-[var(--ease-out)] hover:-translate-y-0.5 hover:border-hairline-strong hover:shadow-[var(--shadow-md)]',
+                            'group m-card-lift relative rounded-[var(--r-lg)] border',
+                            !isFiltering && 'm-stagger',
                             isFeatured
                               ? 'col-span-full min-h-[144px] border-accent/25 bg-accent-soft'
                               : 'min-h-[168px] border-hairline bg-surface',
@@ -481,7 +488,7 @@ export default function CaseHub({
                               }}
                               aria-label={`Delete ${c.title}`}
                               title="Delete case"
-                              className="absolute top-3.5 right-3.5 flex h-8 w-8 items-center justify-center rounded-full text-ink-400 opacity-100 transition-all duration-150 hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+                              className="absolute top-3.5 right-3.5 flex h-8 w-8 items-center justify-center rounded-full text-ink-400 opacity-100 transition-[opacity,background-color,color,transform] duration-150 hover:bg-danger-soft hover:text-danger active:scale-95 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>

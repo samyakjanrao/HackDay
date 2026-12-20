@@ -1281,9 +1281,12 @@ function AuthenticatedWorkspace({ user, onSignOut }) {
               <div
                 ref={scrollContainerRef}
                 onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
-                className="min-h-0 flex-1 overflow-y-auto"
+                className="m-scroll-mask-y m-chat-scroll min-h-0 flex-1 overflow-y-auto"
               >
-                <div className="mx-auto w-full max-w-[800px] px-4 pt-6 pb-10 sm:px-6">
+                <div
+                  key={activeCase.id}
+                  className="m-screen-enter mx-auto w-full max-w-[800px] px-4 pt-6 pb-10 sm:px-6"
+                >
                   {!hasFiles ? (
                     <UploadHero
                       key={activeCase.id}

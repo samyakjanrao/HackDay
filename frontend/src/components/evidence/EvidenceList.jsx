@@ -41,6 +41,7 @@ export default function EvidenceList({
   const [staged, setStaged] = useState([]);
   const [focus, setFocus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [dropFlash, setDropFlash] = useState(false);
   const [copiedHashId, setCopiedHashId] = useState(null);
   const inputRef = useRef(null);
 
@@ -116,13 +117,16 @@ export default function EvidenceList({
           onDrop={(e) => {
             e.preventDefault();
             setIsDragging(false);
+            setDropFlash(false);
+            requestAnimationFrame(() => setDropFlash(true));
             stageIncoming(e.dataTransfer?.files);
           }}
           className={clsx(
-            'flex min-h-[112px] flex-col items-center justify-center gap-3 rounded-[18px] border-[1.5px] border-dashed px-4 py-3.5 text-center transition-colors duration-150',
+            'flex min-h-[112px] flex-col items-center justify-center gap-3 rounded-[var(--r-lg)] border-[1.5px] border-dashed px-4 py-3.5 text-center transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out)]',
             isDragging
-              ? 'border-accent bg-accent-soft text-accent'
-              : 'border-hairline-strong bg-surface-2 text-ink-500',
+              ? 'scale-[1.01] border-accent bg-accent-soft text-accent'
+              : 'border-hairline-strong bg-surface-2 text-ink-500 hover:border-[var(--border-accent)]',
+            dropFlash && 'm-drop-flash',
           )}
         >
           <input
@@ -180,7 +184,7 @@ export default function EvidenceList({
       </div>
 
       {/* Scrollable Evidence Items List */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div className="m-scroll-mask-y min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <div className="mb-3 flex items-center justify-between gap-2">
           <span className="small-text text-ink-500 tabular-nums">
             {activeCount} of {files.length} active
@@ -212,7 +216,7 @@ export default function EvidenceList({
           </p>
         ) : (
           <ul className="space-y-2.5">
-            {files.map((file) => {
+            {files.map((file, idx) => {
               const checked = activeSet.has(file.evidence_id);
               const Icon = getTypeIcon(file.type);
               const checkboxId = `ev-${file.evidence_id}`;
@@ -234,11 +238,11 @@ export default function EvidenceList({
               }
 
               return (
-                <li key={file.evidence_id}>
+                <li key={file.evidence_id} style={{ '--i': idx }} className="m-stagger">
                   <label
                     htmlFor={checkboxId}
                     className={clsx(
-                      'group grid cursor-pointer grid-cols-[40px_1fr_auto] items-center gap-3 rounded-[14px] border border-hairline bg-surface p-3 transition-colors duration-150 hover:border-hairline-strong hover:bg-[var(--bg-hover)]',
+                      'm-card-lift group grid cursor-pointer grid-cols-[40px_1fr_auto] items-center gap-3 rounded-[var(--r-md)] border border-hairline bg-surface p-3 hover:bg-[var(--bg-hover)]',
                       !checked && 'opacity-55',
                     )}
                   >
@@ -280,7 +284,7 @@ export default function EvidenceList({
                           onClick={(e) => handleCopyHash(e, file.evidence_id, sha)}
                           aria-label={`Copy SHA-256 for ${file.name}`}
                           title={`SHA-256: ${sha.slice(0, 12)}…`}
-                          className="flex h-8 w-8 items-center justify-center rounded-full text-ink-400 opacity-100 transition-all hover:bg-sunken hover:text-ink-900 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-ink-400 opacity-100 transition-[opacity,background-color,color,transform] duration-150 hover:bg-sunken hover:text-ink-900 active:scale-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
                         >
                           {copiedHashId === file.evidence_id ? (
                             <Check className="h-3.5 w-3.5 text-verified" />

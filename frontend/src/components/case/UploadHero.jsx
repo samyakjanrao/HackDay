@@ -9,6 +9,7 @@ export default function UploadHero({ onUploadFiles, onOpenCamera, isUploading })
   const [staged, setStaged] = useState([]);
   const [focus, setFocus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [dropFlash, setDropFlash] = useState(false);
   const inputRef = useRef(null);
 
   const stageIncoming = (fileList) => {
@@ -86,13 +87,16 @@ export default function UploadHero({ onUploadFiles, onOpenCamera, isUploading })
           onDrop={(e) => {
             e.preventDefault();
             setIsDragging(false);
+            setDropFlash(false);
+            requestAnimationFrame(() => setDropFlash(true));
             stageIncoming(e.dataTransfer?.files);
           }}
           className={clsx(
-            'relative z-10 flex min-h-[320px] w-full flex-col items-center justify-center rounded-[28px] border-[1.5px] border-dashed px-6 py-10 text-center transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out)]',
+            'relative z-10 flex min-h-[320px] w-full flex-col items-center justify-center rounded-[var(--r-xl)] border-[1.5px] border-dashed px-6 py-10 text-center transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out)]',
             isDragging
               ? 'scale-[1.01] border-accent bg-accent-soft'
-              : 'border-hairline-strong bg-surface',
+              : 'border-hairline-strong bg-surface hover:border-[var(--border-accent)]',
+            dropFlash && 'm-drop-flash',
           )}
         >
           <input
@@ -138,7 +142,7 @@ export default function UploadHero({ onUploadFiles, onOpenCamera, isUploading })
           </div>
 
           {(staged.length > 0 || isUploading) && (
-            <div className="mt-6 w-full text-left">
+            <div className="m-state-fade mt-6 w-full text-left">
               <StagedFiles
                 staged={staged}
                 focus={focus}

@@ -1,0 +1,275 @@
+/* FOR06 ForensicQuery — Additive Motion & Surface Polish Tokens */
+/* Loaded immediately after tokens.css; does NOT alter existing token values. */
+
+:root {
+  --m-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --m-ease-in-out: cubic-bezier(0.65, 0, 0.25, 1);
+  --m-fast: 140ms;
+  --m-base: 220ms;
+  --m-enter: 320ms;
+  --m-panel: 360ms;
+  --m-lift: translateY(-2px);
+  --m-press: scale(0.98);
+}
+
+@keyframes m-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes m-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes m-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes m-drop-flash {
+  0% {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+  }
+  100% {
+    border-color: var(--border-strong);
+    background-color: var(--bg-surface);
+  }
+}
+
+/* Route / case content entrances (300ms within 280–340ms target) */
+.m-screen-enter {
+  animation: m-rise 300ms var(--m-ease-out) both;
+}
+
+/* Staggered list/card entrance capped at 240ms (items > 8 enter together) */
+.m-stagger {
+  animation: m-rise var(--m-enter) var(--m-ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 30ms);
+}
+
+/* Quick non-staggered crossfade for search/sort filter updates */
+.m-list-fade {
+  animation: m-fade 120ms var(--m-ease-out) both;
+}
+
+/* Chat turns: animate newly added turn only; history uses quick fade */
+.m-turn-new {
+  animation: m-rise 260ms var(--m-ease-out) both;
+}
+.m-finding-new {
+  animation: m-rise var(--m-enter) var(--m-ease-out) both;
+}
+.m-turn-history {
+  animation: m-fade 160ms var(--m-ease-out) both;
+}
+
+/* Calm cobalt thinking indicator */
+.m-skeleton-cobalt {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--bg-sunken) 0%,
+    color-mix(in srgb, var(--accent) 12%, var(--bg-sunken)) 50%,
+    var(--bg-sunken) 100%
+  );
+  background-size: 200% 100%;
+  will-change: background-position;
+  animation: m-shimmer 1.6s linear infinite;
+}
+
+.m-breathe-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  animation: m-breathe 1.2s var(--m-ease-in-out) infinite;
+}
+.m-breathe-dot:nth-child(2) {
+  animation-delay: 160ms;
+}
+.m-breathe-dot:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+/* Single flash when files are dropped onto an intake dropzone */
+.m-drop-flash {
+  animation: m-drop-flash 240ms var(--m-ease-out);
+}
+
+/* Smooth crossfade for state changes inside upload/camera/search */
+.m-state-fade {
+  animation: m-fade 160ms var(--m-ease-out) both;
+}
+
+/* Scroll-edge fade masks (no backdrop-filter, never covers controls) */
+.m-scroll-mask-y {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--text-primary) 18px,
+    var(--text-primary) calc(100% - 20px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--text-primary) 18px,
+    var(--text-primary) calc(100% - 20px),
+    transparent 100%
+  );
+}
+
+/* Tactile hover/press lift helpers */
+.m-card-lift {
+  transition:
+    transform var(--m-base) var(--m-ease-out),
+    border-color var(--m-base) var(--m-ease-out),
+    box-shadow var(--m-base) var(--m-ease-out),
+    background-color var(--m-base) var(--m-ease-out);
+}
+.m-card-lift:hover {
+  transform: var(--m-lift);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+.m-card-lift:active {
+  transform: scale(0.985);
+}
+
+.m-chip-lift {
+  transition:
+    transform var(--m-fast) var(--m-ease-out),
+    border-color var(--m-fast) var(--m-ease-out),
+    box-shadow var(--m-fast) var(--m-ease-out),
+    background-color var(--m-fast) var(--m-ease-out),
+    color var(--m-fast) var(--m-ease-out);
+}
+.m-chip-lift:hover:not(:disabled) {
+  transform: var(--m-lift);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+.m-chip-lift:active:not(:disabled) {
+  transform: var(--m-press);
+}
+
+/* Case Hub search & sort outer focus wrapper (4px shape-locked ring, icon tints cobalt) */
+.m-search-shell {
+  transition:
+    border-color 160ms var(--m-ease-out),
+    box-shadow 160ms var(--m-ease-out);
+}
+.m-search-shell:focus-within {
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+.m-search-shell .m-search-icon {
+  transition: color 160ms var(--m-ease-out);
+}
+.m-search-shell:focus-within .m-search-icon {
+  color: var(--accent);
+}
+.m-search-shell input:focus,
+.m-search-shell input:focus-visible,
+.m-search-shell select:focus,
+.m-search-shell select:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Smooth chat scroll region only */
+.m-chat-scroll {
+  scroll-behavior: smooth;
+}
+
+/* Instant drag-resize: kill layout transitions on resizable regions while dragging */
+[data-resizing="true"] {
+  user-select: none;
+  cursor: col-resize;
+}
+[data-resizing="true"] [data-panel-region="true"],
+[data-resizing="true"] [data-panel-region="true"] * {
+  transition: none !important;
+}
+
+/* Touch comfort & tap highlight removal */
+button,
+a,
+label,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Global reduced motion guard for all additive polish */
+@media (prefers-reduced-motion: reduce) {
+  .m-screen-enter,
+  .m-stagger,
+  .m-list-fade,
+  .m-turn-new,
+  .m-finding-new,
+  .m-turn-history,
+  .m-state-fade {
+    animation-name: m-fade !important;
+    animation-duration: 120ms !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+  }
+  .m-skeleton-cobalt {
+    animation: none !important;
+    will-change: auto !important;
+    opacity: 0.7;
+    background: var(--bg-sunken);
+  }
+  .m-breathe-dot {
+    animation: none !important;
+    opacity: 0.65;
+  }
+  .m-drop-flash {
+    animation: none !important;
+  }
+  .m-card-lift,
+  .m-chip-lift,
+  .m-search-shell,
+  .m-search-shell .m-search-icon {
+    transition-duration: 100ms !important;
+  }
+  .m-card-lift:hover,
+  .m-card-lift:active,
+  .m-chip-lift:hover:not(:disabled),
+  .m-chip-lift:active:not(:disabled) {
+    transform: none !important;
+  }
+  .m-chat-scroll {
+    scroll-behavior: auto !important;
+  }
+  [data-panel-region="true"] {
+    transition: none !important;
+  }
+}

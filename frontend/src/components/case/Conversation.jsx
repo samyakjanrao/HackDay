@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { AlertCircle, RotateCcw, Pin } from 'lucide-react';
+import clsx from 'clsx';
 import ThinkingState from './ThinkingState.jsx';
 import AnswerBlock from './AnswerBlock.jsx';
 import AbstentionBlock from './AbstentionBlock.jsx';
@@ -29,6 +31,23 @@ export default function Conversation({
   onRetry,
   speakReply,
 }) {
+  const seenIdsRef = useRef(null);
+  const wasLoadingIdsRef = useRef(new Set());
+
+  if (seenIdsRef.current === null) {
+    // Snapshot initial history so opening a case only gently fades existing turns
+    seenIdsRef.current = new Set(messages.map((m) => m.id));
+  }
+
+  useEffect(() => {
+    for (const m of messages) {
+      if (m.status === 'loading') {
+        wasLoadingIdsRef.current.add(m.id);
+      }
+      seenIdsRef.current.add(m.id);
+    }
+  }, [messages]);
+
   const visibleMessages = pinnedOnly
     ? messages.filter(
         (m) => m.kind !== 'cross_case_reference' && m.status === 'done' && !m.abstained && m.pinned,
@@ -103,12 +122,18 @@ export default function Conversation({
         const turnNumber = String(turnCounter).padStart(2, '0');
         const searchedCount = msg.scopeIds?.length ?? 0;
         const timeStr = formatClockTime(msg.askedAt);
+        const isNewTurn = !seenIdsRef.current.has(msg.id);
+        const isFreshFinding =
+          msg.status === 'done' && wasLoadingIdsRef.current.has(msg.id);
 
         return (
           <article
             key={msg.id}
             id={`turn-${msg.id}`}
-            className="animate-rise-in scroll-mt-20 grid grid-cols-1 gap-4 border-t border-hairline pt-12 first:border-t-0 first:pt-0 sm:grid-cols-[56px_1fr] sm:gap-5"
+            className={clsx(
+              'scroll-mt-20 grid grid-cols-1 gap-4 border-t border-hairline pt-12 first:border-t-0 first:pt-0 sm:grid-cols-[56px_1fr] sm:gap-5',
+              isNewTurn ? 'm-turn-new' : 'm-turn-history',
+            )}
           >
             {/* Left Gutter: mono turn number + vertical hairline */}
             <div className="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
@@ -169,29 +194,33 @@ export default function Conversation({
                 )}
 
                 {msg.status === 'done' && msg.abstained && (
-                  <AbstentionBlock
-                    message={msg}
-                    audioState={audioByMsg[msg.id]}
-                    onRetryAudio={onRetryAudio}
-                    totalFileCount={totalFileCount}
-                    onIncludeAllFiles={onIncludeAllFiles}
-                    onInspectPassage={onInspectAbstentionPassage}
-                  />
+                  <div className={isFreshFinding ? 'm-finding-new' : undefined}>
+                    <AbstentionBlock
+                      message={msg}
+                      audioState={audioByMsg[msg.id]}
+                      onRetryAudio={onRetryAudio}
+                      totalFileCount={totalFileCount}
+                      onIncludeAllFiles={onIncludeAllFiles}
+                      onInspectPassage={onInspectAbstentionPassage}
+                    />
+                  </div>
                 )}
 
                 {msg.status === 'done' && !msg.abstained && (
-                  <AnswerBlock
-                    message={msg}
-                    audioState={audioByMsg[msg.id]}
-                    onRetryAudio={onRetryAudio}
-                    activeSource={activeSource}
-                    onCitationClick={onCitationClick}
-                    onViewExcerpts={onViewExcerpts}
-                    onTogglePin={onTogglePin}
-                    referenceLabel={referenceLabel}
-                    onReference={onReferenceToPrimary ? handleRefAnswer : undefined}
-                    speakReply={speakReply}
-                  />
+                  <div className={isFreshFinding ? 'm-finding-new' : undefined}>
+                    <AnswerBlock
+                      message={msg}
+                      audioState={audioByMsg[msg.id]}
+                      onRetryAudio={onRetryAudio}
+                      activeSource={activeSource}
+                      onCitationClick={onCitationClick}
+                      onViewExcerpts={onViewExcerpts}
+                      onTogglePin={onTogglePin}
+                      referenceLabel={referenceLabel}
+                      onReference={onReferenceToPrimary ? handleRefAnswer : undefined}
+                      speakReply={speakReply}
+                    />
+                  </div>
                 )}
               </div>
             </div>

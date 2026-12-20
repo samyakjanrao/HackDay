@@ -285,7 +285,7 @@ export default function CaseRail({
       </div>
 
       {/* Case List */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
+      <div className="m-scroll-mask-y min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
         <div className="mb-1.5 flex items-center justify-between px-2">
           <span className="eyebrow">Cases</span>
           <span className="font-mono text-[10.5px] text-ink-400 tabular-nums">
@@ -312,8 +312,11 @@ export default function CaseRail({
             )}
           </div>
         ) : (
-          <ul className="space-y-0.5">
-            {filteredCases.map((c) => {
+          <ul
+            key={searchQuery.trim() || statusFilter !== 'all' ? `filter-${statusFilter}` : 'all-cases'}
+            className={clsx('space-y-0.5', (searchQuery.trim() || statusFilter !== 'all') && 'm-list-fade')}
+          >
+            {filteredCases.map((c, idx) => {
               const isActive = c.id === activeCaseId;
               const isSplitRef = c.id === splitCaseId;
               const isMenuOpen = menuState?.caseId === c.id;
@@ -324,9 +327,14 @@ export default function CaseRail({
               ).length;
               const statusMeta = getCaseStatusMeta(c.status);
               const meta = `${fileCount} ${fileCount === 1 ? 'file' : 'files'} · ${questionCount} ${questionCount === 1 ? 'question' : 'questions'} · ${formatRelativeTime(c.updatedAt)}`;
+              const isFiltering = Boolean(searchQuery.trim() || statusFilter !== 'all');
 
               return (
-                <li key={c.id} className="group relative">
+                <li
+                  key={c.id}
+                  style={!isFiltering ? { '--i': idx } : undefined}
+                  className={clsx('group relative', !isFiltering && 'm-stagger')}
+                >
                   {isEditing ? (
                     <div className="rounded-[10px] border border-hairline-strong bg-surface px-2.5 py-2">
                       <div className="mb-1 font-mono text-[10.5px] text-ink-500">
@@ -360,7 +368,7 @@ export default function CaseRail({
                           }
                         }}
                         aria-label="Rename case name"
-                        className="w-full rounded-[4px] border border-hairline bg-canvas px-1.5 py-1 text-[13.5px] font-medium text-ink-900 outline-none focus:border-accent"
+                        className="w-full rounded-[var(--r-xs)] border border-hairline bg-canvas px-1.5 py-1 text-[13.5px] font-medium text-ink-900 outline-none focus:border-accent"
                       />
                       {renameError && (
                         <p className="mt-1 flex items-center gap-1 text-[11px] text-danger">
@@ -457,13 +465,13 @@ export default function CaseRail({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className="flex w-full items-center justify-between rounded-[8px] border border-hairline bg-surface px-2.5 py-1.5 text-[12px] text-ink-500 transition-colors hover:border-hairline-strong hover:text-ink-900 cursor-pointer"
+            className="flex w-full items-center justify-between rounded-[var(--r-sm)] border border-hairline bg-surface px-2.5 py-1.5 text-[12px] text-ink-500 transition-[border-color,color,transform] duration-150 hover:border-hairline-strong hover:text-ink-900 active:scale-[0.985] cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
               <Search className="h-3 w-3 text-ink-400" />
               <span>Commands</span>
             </span>
-            <kbd className="rounded-[4px] border border-hairline bg-sunken px-1 py-px font-mono text-[10px] text-ink-500">
+            <kbd className="rounded-[var(--r-xs)] border border-hairline bg-sunken px-1 py-px font-mono text-[10px] text-ink-500">
               Ctrl K
             </kbd>
           </button>
@@ -499,7 +507,7 @@ export default function CaseRail({
               onClick={onSignOut}
               aria-label="Sign out"
               title="Sign out"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-ink-500 transition-colors hover:bg-danger-soft hover:text-danger cursor-pointer"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-ink-500 transition-[background-color,color,transform] duration-150 hover:bg-danger-soft hover:text-danger active:scale-95 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>

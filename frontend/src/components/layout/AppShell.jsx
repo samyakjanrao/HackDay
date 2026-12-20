@@ -35,13 +35,18 @@ function ResizeHandle({
   const handlePointerDown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    const handleEl = e.currentTarget;
+    const pointerId = e.pointerId;
     const startX = e.clientX;
     const startWidth = width;
 
     setDragging(true);
     onDragStateChange?.(true);
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
+    try {
+      handleEl.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore synthetic events without active pointerId
+    }
 
     const onMove = (moveEvent) => {
       const delta = moveEvent.clientX - startX;
@@ -50,19 +55,28 @@ function ResizeHandle({
       onResize?.(clamped);
     };
 
-    const onUp = () => {
+    const cleanup = () => {
       setDragging(false);
       onDragStateChange?.(false);
-      document.body.style.userSelect = '';
-      document.body.style.cursor = '';
+      try {
+        if (handleEl.hasPointerCapture?.(pointerId)) {
+          handleEl.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore capture release errors
+      }
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      window.removeEventListener('blur', cleanup);
+      handleEl.removeEventListener('lostpointercapture', cleanup);
     };
 
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+    window.addEventListener('blur', cleanup);
+    handleEl.addEventListener('lostpointercapture', cleanup);
   };
 
   return (
@@ -117,20 +131,38 @@ export default function AppShell({
   const isDesktop = useMediaQuery('(min-width: 900px)');
   const [isDragging, setIsDragging] = useState(false);
 
+  useEffect(() => () => {
+    setIsDragging(false);
+  }, []);
+
   return (
-    <div className="desk-wash desk-grain animate-view-in relative flex h-dvh w-full min-h-0 overflow-hidden bg-canvas text-ink-900 print:hidden">
+    <div
+      data-resizing={isDragging ? 'true' : undefined}
+      className="desk-wash desk-grain animate-view-in relative flex h-dvh w-full min-h-0 overflow-hidden bg-canvas text-ink-900 print:hidden"
+    >
       {/* Left Case File Desk (resizable & hideable on >=900px, drawer below) */}
       {isDesktop ? (
         <>
           <div
+            data-panel-region="true"
             style={{ width: leftOpen ? `${leftWidth}px` : '0px' }}
             aria-hidden={!leftOpen}
             className={clsx(
-              'relative z-10 h-full min-h-0 shrink-0 overflow-hidden',
-              !isDragging && 'transition-[width] duration-[260ms] ease-[var(--ease-out)]',
+              'relative z-10 h-full min-h-0 min-w-0 shrink-0 overflow-hidden',
+              !isDragging && 'transition-[width] duration-[360ms] ease-[var(--m-ease-out)]',
             )}
           >
-            <div style={{ width: `${leftWidth}px` }} className="h-full min-h-0">
+            <div
+              style={{
+                width: `${leftWidth}px`,
+                opacity: leftOpen ? 1 : 0,
+                transitionDelay: leftOpen ? '80ms' : '0ms',
+              }}
+              className={clsx(
+                'h-full min-h-0',
+                !isDragging && 'transition-opacity duration-200 ease-[var(--m-ease-out)]',
+              )}
+            >
               {rail}
             </div>
           </div>
@@ -190,15 +222,26 @@ export default function AppShell({
             )}
 
             <div
+              data-panel-region="true"
               style={{ width: rightOpen ? `${rightWidth}px` : '0px' }}
               aria-hidden={!rightOpen}
               className={clsx(
-                'relative z-10 h-full min-h-0 shrink-0 overflow-hidden bg-surface',
+                'relative z-10 h-full min-h-0 min-w-0 shrink-0 overflow-hidden bg-surface',
                 rightOpen && 'border-l border-hairline',
-                !isDragging && 'transition-[width] duration-[260ms] ease-[var(--ease-out)]',
+                !isDragging && 'transition-[width] duration-[360ms] ease-[var(--m-ease-out)]',
               )}
             >
-              <div style={{ width: `${rightWidth}px` }} className="h-full min-h-0">
+              <div
+                style={{
+                  width: `${rightWidth}px`,
+                  opacity: rightOpen ? 1 : 0,
+                  transitionDelay: rightOpen ? '80ms' : '0ms',
+                }}
+                className={clsx(
+                  'h-full min-h-0',
+                  !isDragging && 'transition-opacity duration-200 ease-[var(--m-ease-out)]',
+                )}
+              >
                 {rightPanel}
               </div>
             </div>
